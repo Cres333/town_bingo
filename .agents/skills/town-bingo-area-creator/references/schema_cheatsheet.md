@@ -9,6 +9,9 @@
   `北海道` / `東北` / `関東` / `甲信越` / `北陸` / `東海` / `近畿` / `中国・四国` / `九州`
 - **`icon_type`**（17種類）:
   `clock_tower`（時計塔） / `dome`（ドーム） / `columns`（列柱・洋館） / `arch_brick`（赤煉瓦・アーチ） / `medallion`（装飾・レリーフ） / `iron_door`（鉄扉・門） / `capital`（柱頭・洋風住宅） / `iron_grille`（鉄格子） / `gable`（切妻・町家・社寺屋根） / `tower`（塔・灯台・尖塔） / `crown_tower`（王冠塔・高層） / `landscape`（自然・庭園・風景） / `torii`（鳥居・神社） / `castle`（城郭・天守） / `bridge`（橋梁・港湾） / `spiral`（螺旋階段） / `stained_glass`（ステンドグラス）
+- **`source_type`**（3種類・`source_url` とセットで1件のみ指定）:
+  - 優先度: **`official`（公式ページ） > `primary`（一次ソース：自治体・文化庁・公式観光協会等） > `wikipedia`（Wikipedia）**
+  - UI上ではヒント2開放（または採集済み）後のみ表示され、未アンロック時はネタバレ防止のため非表示となる。
 
 ## 2. 絶対に守るルール（チェックリスト）
 
@@ -38,6 +41,8 @@
   "lat": 43.0626,
   "lng": 141.3535,
   "map_query": "札幌市時計台",
-  "spot_key": "sapporo_clock_tower"
+  "spot_key": "sapporo_clock_tower",
+  "source_url": "http://sapporoshi-tokeidai.jp/",
+  "source_type": "official"
 }
 ```

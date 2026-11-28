@@ -11,3 +11,6 @@ town_bingo_single.html
 # Pythonキャッシュ
 __pycache__/
 *.pyc
+
+# スポット検証用ページキャッシュ（ローカル専用）
+.cache/

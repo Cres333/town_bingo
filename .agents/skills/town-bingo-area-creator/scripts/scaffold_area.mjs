@@ -102,6 +102,8 @@ function main() {
       lng: 135.0,
       map_query: "（地図検索用キーワード）",
       spot_key: `${lowerPrefix}_spot_0${i + 1}`,
+      source_url: "",
+      source_type: "",
     })),
   };
 

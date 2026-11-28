@@ -41,7 +41,9 @@ const INITIAL_TOWNS = [
         "lat": 43.0626,
         "lng": 141.3535,
         "map_query": "札幌市時計台",
-        "spot_key": "sapporo_clock_tower"
+        "spot_key": "sapporo_clock_tower",
+        "source_url": "https://sapporoshi-tokeidai.jp/",
+        "source_type": "official"
       },
       {
         "id": "otr_02",
@@ -64,7 +66,9 @@ const INITIAL_TOWNS = [
         "lat": 43.0639,
         "lng": 141.3479,
         "map_query": "北海道庁旧本庁舎 赤れんが庁舎",
-        "spot_key": "sapporo_akarenga"
+        "spot_key": "sapporo_akarenga",
+        "source_url": "https://ja.wikipedia.org/wiki/%E5%8C%97%E6%B5%B7%E9%81%93%E5%BA%81%E6%97%A7%E6%9C%AC%E5%BA%81%E8%88%8E",
+        "source_type": "wikipedia"
       },
       {
         "id": "otr_03",
@@ -87,7 +91,9 @@ const INITIAL_TOWNS = [
         "lat": 43.0462,
         "lng": 141.3532,
         "map_query": "札幌 豊平館",
-        "spot_key": "sapporo_hoheikan"
+        "spot_key": "sapporo_hoheikan",
+        "source_url": "https://www.s-hoheikan.jp/",
+        "source_type": "official"
       },
       {
         "id": "otr_04",
@@ -110,7 +116,9 @@ const INITIAL_TOWNS = [
         "lat": 43.1959,
         "lng": 141.0019,
         "map_query": "日本銀行旧小樽支店 金融資料館",
-        "spot_key": "otaru_boj"
+        "spot_key": "otaru_boj",
+        "source_url": "https://www3.boj.or.jp/otaru-m/",
+        "source_type": "official"
       },
       {
         "id": "otr_05",
@@ -133,7 +141,9 @@ const INITIAL_TOWNS = [
         "lat": 43.1956,
         "lng": 141.0031,
         "map_query": "旧三井銀行小樽支店",
-        "spot_key": "otaru_mitsui"
+        "spot_key": "otaru_mitsui",
+        "source_url": "https://www.nitorihd.co.jp/otaru-art-base/former-mitsui-bank/",
+        "source_type": "official"
       },
       {
         "id": "otr_06",
@@ -179,7 +189,9 @@ const INITIAL_TOWNS = [
         "lat": 43.1976,
         "lng": 141.003,
         "map_query": "小樽運河 浅草橋街園",
-        "spot_key": "otaru_canal"
+        "spot_key": "otaru_canal",
+        "source_url": "https://ja.wikipedia.org/wiki/%E5%B0%8F%E6%A8%BD%E9%81%8B%E6%B2%B3",
+        "source_type": "wikipedia"
       },
       {
         "id": "otr_08",
@@ -202,7 +214,9 @@ const INITIAL_TOWNS = [
         "lat": 43.1972,
         "lng": 141.001,
         "map_query": "小樽バイン 旧北海道銀行本店",
-        "spot_key": "otaru_hokkaido_bank"
+        "spot_key": "otaru_hokkaido_bank",
+        "source_url": "https://www.otarubine.chuo-bus.co.jp/",
+        "source_type": "official"
       },
       {
         "id": "otr_09",
@@ -266,7 +280,9 @@ const INITIAL_TOWNS = [
         "lat": 41.765,
         "lng": 140.7088,
         "map_query": "旧函館区公会堂",
-        "spot_key": "hakodate_kokaido"
+        "spot_key": "hakodate_kokaido",
+        "source_url": "https://ja.wikipedia.org/wiki/%E6%97%A7%E5%87%BD%E9%A4%A8%E5%8C%BA%E5%85%AC%E4%BC%9A%E5%A0%82",
+        "source_type": "wikipedia"
       },
       {
         "id": "hkd_02",
@@ -288,7 +304,9 @@ const INITIAL_TOWNS = [
         },
         "lat": 41.7628,
         "lng": 140.7123,
-        "map_query": "函館ハリストス正教会"
+        "map_query": "函館ハリストス正教会",
+        "source_url": "https://ja.wikipedia.org/wiki/%E5%87%BD%E9%A4%A8%E3%83%8F%E3%83%AA%E3%82%B9%E3%83%88%E3%82%B9%E6%AD%A3%E6%95%99%E4%BC%9A",
+        "source_type": "wikipedia"
       },
       {
         "id": "hkd_03",
@@ -310,7 +328,9 @@ const INITIAL_TOWNS = [
         },
         "lat": 41.763,
         "lng": 140.7134,
-        "map_query": "カトリック元町教会 函館"
+        "map_query": "カトリック元町教会 函館",
+        "source_url": "https://ja.wikipedia.org/wiki/%E3%82%AB%E3%83%88%E3%83%AA%E3%83%83%E3%82%AF%E5%85%83%E7%94%BA%E6%95%99%E4%BC%9A",
+        "source_type": "wikipedia"
       },
       {
         "id": "hkd_04",
@@ -332,7 +352,9 @@ const INITIAL_TOWNS = [
         },
         "lat": 41.7654,
         "lng": 140.7105,
-        "map_query": "函館市旧イギリス領事館"
+        "map_query": "函館市旧イギリス領事館",
+        "source_url": "https://ja.wikipedia.org/wiki/%E5%87%BD%E9%A4%A8%E5%B8%82%E6%97%A7%E3%82%A4%E3%82%AE%E3%83%AA%E3%82%B9%E9%A0%98%E4%BA%8B%E9%A4%A8",
+        "source_type": "wikipedia"
       },
       {
         "id": "hkd_05",
@@ -355,7 +377,9 @@ const INITIAL_TOWNS = [
         "lat": 41.766,
         "lng": 140.7165,
         "map_query": "金森赤レンガ倉庫",
-        "spot_key": "hakodate_kanemori"
+        "spot_key": "hakodate_kanemori",
+        "source_url": "https://ja.wikipedia.org/wiki/%E9%87%91%E6%A3%AE%E8%B5%A4%E3%83%AC%E3%83%B3%E3%82%AC%E5%80%89%E5%BA%AB",
+        "source_type": "wikipedia"
       },
       {
         "id": "hkd_06",
@@ -421,7 +445,9 @@ const INITIAL_TOWNS = [
         },
         "lat": 41.7676,
         "lng": 140.7019,
-        "map_query": "函館 旧ロシア領事館"
+        "map_query": "函館 旧ロシア領事館",
+        "source_url": "https://ja.wikipedia.org/wiki/%E6%97%A7%E3%83%AD%E3%82%B7%E3%82%A2%E9%A0%98%E4%BA%8B%E9%A4%A8_(%E5%87%BD%E9%A4%A8%E5%B8%82)",
+        "source_type": "wikipedia"
       },
       {
         "id": "hkd_09",
@@ -14745,7 +14771,9 @@ const INITIAL_TOWNS = [
         "lat": 43.0626,
         "lng": 141.3535,
         "map_query": "札幌市時計台",
-        "spot_key": "sapporo_clock_tower"
+        "spot_key": "sapporo_clock_tower",
+        "source_url": "https://sapporoshi-tokeidai.jp/",
+        "source_type": "official"
       },
       {
         "id": "spc_02",
@@ -14768,7 +14796,9 @@ const INITIAL_TOWNS = [
         "lat": 43.0639,
         "lng": 141.3479,
         "map_query": "北海道庁旧本庁舎 赤れんが庁舎",
-        "spot_key": "sapporo_akarenga"
+        "spot_key": "sapporo_akarenga",
+        "source_url": "https://ja.wikipedia.org/wiki/%E5%8C%97%E6%B5%B7%E9%81%93%E5%BA%81%E6%97%A7%E6%9C%AC%E5%BA%81%E8%88%8E",
+        "source_type": "wikipedia"
       },
       {
         "id": "spc_03",
@@ -14814,7 +14844,9 @@ const INITIAL_TOWNS = [
         "lat": 43.0462,
         "lng": 141.3532,
         "map_query": "札幌 豊平館",
-        "spot_key": "sapporo_hoheikan"
+        "spot_key": "sapporo_hoheikan",
+        "source_url": "https://www.s-hoheikan.jp/",
+        "source_type": "official"
       },
       {
         "id": "spc_05",
@@ -14970,7 +15002,9 @@ const INITIAL_TOWNS = [
         "lat": 43.1976,
         "lng": 141.003,
         "map_query": "小樽運河 浅草橋街園",
-        "spot_key": "otaru_canal"
+        "spot_key": "otaru_canal",
+        "source_url": "https://ja.wikipedia.org/wiki/%E5%B0%8F%E6%A8%BD%E9%81%8B%E6%B2%B3",
+        "source_type": "wikipedia"
       },
       {
         "id": "otc_02",
@@ -14993,7 +15027,9 @@ const INITIAL_TOWNS = [
         "lat": 43.1959,
         "lng": 141.0019,
         "map_query": "日本銀行旧小樽支店 金融資料館",
-        "spot_key": "otaru_boj"
+        "spot_key": "otaru_boj",
+        "source_url": "https://www3.boj.or.jp/otaru-m/",
+        "source_type": "official"
       },
       {
         "id": "otc_03",
@@ -15016,7 +15052,9 @@ const INITIAL_TOWNS = [
         "lat": 43.1956,
         "lng": 141.0031,
         "map_query": "旧三井銀行小樽支店",
-        "spot_key": "otaru_mitsui"
+        "spot_key": "otaru_mitsui",
+        "source_url": "https://www.nitorihd.co.jp/otaru-art-base/former-mitsui-bank/",
+        "source_type": "official"
       },
       {
         "id": "otc_04",
@@ -15062,7 +15100,9 @@ const INITIAL_TOWNS = [
         "lat": 43.1968,
         "lng": 141.0008,
         "map_query": "小樽バイン 旧北海道銀行本店",
-        "spot_key": "otaru_hokkaido_bank"
+        "spot_key": "otaru_hokkaido_bank",
+        "source_url": "https://www.otarubine.chuo-bus.co.jp/",
+        "source_type": "official"
       },
       {
         "id": "otc_06",
@@ -15241,7 +15281,9 @@ const INITIAL_TOWNS = [
         "lat": 41.766,
         "lng": 140.7165,
         "map_query": "金森赤レンガ倉庫",
-        "spot_key": "hakodate_kanemori"
+        "spot_key": "hakodate_kanemori",
+        "source_url": "https://ja.wikipedia.org/wiki/%E9%87%91%E6%A3%AE%E8%B5%A4%E3%83%AC%E3%83%B3%E3%82%AC%E5%80%89%E5%BA%AB",
+        "source_type": "wikipedia"
       },
       {
         "id": "hbg_04",
@@ -15310,7 +15352,9 @@ const INITIAL_TOWNS = [
         "lat": 41.765,
         "lng": 140.7088,
         "map_query": "旧函館区公会堂",
-        "spot_key": "hakodate_kokaido"
+        "spot_key": "hakodate_kokaido",
+        "source_url": "https://ja.wikipedia.org/wiki/%E6%97%A7%E5%87%BD%E9%A4%A8%E5%8C%BA%E5%85%AC%E4%BC%9A%E5%A0%82",
+        "source_type": "wikipedia"
       },
       {
         "id": "hbg_07",

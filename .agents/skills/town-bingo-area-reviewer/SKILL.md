@@ -53,9 +53,20 @@ description: >-
      node .agents/skills/town-bingo-area-reviewer/scripts/validate_area.mjs --json <candidate.json>
      ```
 
-### ステップ 2: 無料APIによる地理・ルート・実在性の自動裏取り（任意／推奨）
+### ステップ 2: ローカル複数ページキャッシュ優先＋無料APIによる自動裏取り
 
-ネットワーク環境がある場合は、低負荷設計の補助スクリプト（国土地理院・OpenStreetMap Nominatim・Wikipedia API を 1.5秒+ジッター間隔・180日キャッシュ・1実行上限25回・429/503即撤退で照会）を実行し、座標所在地・座標ズレ・巡回総距離・Wikipediaの閉館/解体キーワードを自動確認する。
+ネットワーク環境がある場合、まずワークスペース内の複数ページキャッシュ（`.cache/spot_sources/`）を優先利用する。
+未キャッシュのコースや追加の公式・一次ソースページを保存する場合は、`manage_spot_sources.mjs` を使って**1コース単位（最大9スポット・同一ドメイン3.0秒+間隔・総通信上限20回・Wikipedia上限9回・429/503受信時は15分間クールダウン・一括バッチ禁止）**で取得・キャッシュし、優先度 **`official`（公式ページ） > `primary`（一次ソース） > `wikipedia`** に基づいて代表リンク1件（`source_url` / `source_type`）を紐づける：
+```powershell
+# キャッシュ状況確認（通信ゼロ）
+node .agents/skills/town-bingo-area-reviewer/scripts/manage_spot_sources.mjs --status
+# コースの複数ページを低負荷取得・キャッシュ（--apply で data.js へ代表リンク反映も可）
+node .agents/skills/town-bingo-area-reviewer/scripts/manage_spot_sources.mjs --fetch-town <town_id>
+# 公式ページ・一次ソースを手動で追加キャッシュ（複数URL登録可）
+node .agents/skills/town-bingo-area-reviewer/scripts/manage_spot_sources.mjs --add --spot "<spot_keyまたは施設名>" --url "<URL>" --type <official|primary|wikipedia>
+```
+
+次に、低負荷設計の補助スクリプト（`.cache/spot_sources/` のローカル複数ページキャッシュを最優先で参照し、未キャッシュ分のみ国土地理院・OpenStreetMap Nominatim・Wikipedia API を 1.5秒+ジッター間隔・180日キャッシュ・1実行上限25回・429/503即撤退で照会）を実行し、座標所在地・座標ズレ・巡回総距離・閉館/解体キーワード・代表リンク優先度を自動確認する。
 - 既存コースを裏取りする場合:
   ```powershell
   node .agents/skills/town-bingo-area-reviewer/scripts/verify_geo_wiki.mjs --town <town_id>

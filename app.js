@@ -2124,6 +2124,31 @@
       spotMapLink.innerHTML = `<span>🗺️ Google マップで「${cell.spot_name}」の詳細・経路を見る ↗</span>`;
     }
 
+    // 参考リンク（公式ページ > 一次ソース > Wikipedia）はヒント2開放または採集後のみ設定・表示（ネタバレ防止）
+    const spotSourceLink = document.getElementById("link-spot-source");
+    if (spotSourceLink) {
+      const hasValidSource =
+        hintUnlocked &&
+        typeof cell.source_url === "string" &&
+        /^https?:\/\/\S+$/i.test(cell.source_url);
+      if (hasValidSource) {
+        const sourceLabels = {
+          official: "🏛️ 公式ページを見る ↗",
+          primary: "📜 自治体・公式案内ページを見る ↗",
+          wikipedia: "📖 Wikipediaで詳しく見る ↗"
+        };
+        const label = sourceLabels[cell.source_type] || "🔗 スポット参考ページを見る ↗";
+        spotSourceLink.href = cell.source_url;
+        spotSourceLink.setAttribute("data-source-type", cell.source_type || "official");
+        spotSourceLink.innerHTML = `<span>${label}</span>`;
+        spotSourceLink.style.display = "flex";
+      } else {
+        spotSourceLink.href = "#";
+        spotSourceLink.removeAttribute("data-source-type");
+        spotSourceLink.style.display = "none";
+      }
+    }
+
     const toggleLabel = document.getElementById("btn-toggle-inline-map-label");
     const mapWrap = document.getElementById("modal-inline-map-wrap");
     const frameBox = document.getElementById("modal-inline-map-frame-box");

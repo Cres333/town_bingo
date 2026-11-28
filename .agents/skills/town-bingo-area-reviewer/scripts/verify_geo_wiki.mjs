@@ -21,6 +21,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { estimateRouteKm, haversineKm, loadTowns } from "./common.mjs";
+import {
+  CACHE_ROOT_DIR,
+  isSourceFresh,
+  loadSpotCache,
+  selectBestSource,
+} from "./source_cache.mjs";
 
 const RATE_LIMIT_BASE_MS = 1500;
 const RATE_LIMIT_JITTER_MS = 300;
@@ -205,6 +211,17 @@ async function main() {
   if (spotIdx !== -1 && args[spotIdx + 1]) {
     const spotQuery = args[spotIdx + 1];
     console.log(`=== 単体スポット低負荷照会: "${spotQuery}" ===`);
+    const localSourceCache = loadSpotCache(spotQuery);
+    if (localSourceCache && Array.isArray(localSourceCache.sources) && localSourceCache.sources.length > 0) {
+      console.log(`  [ローカルページキャッシュ優先利用] 保持ページ数: ${localSourceCache.sources.length}件`);
+      for (const src of localSourceCache.sources) {
+        const alertStr = src.alerts?.length ? ` [要注意: ${src.alerts.join(", ")}]` : "";
+        console.log(`    - [${src.type}] ${src.title || "(無題)"} (${src.url})${alertStr}`);
+      }
+      if (localSourceCache.selected) {
+        console.log(`    -> 代表リンク選定: [${localSourceCache.selected.type}] ${localSourceCache.selected.url}`);
+      }
+    }
     try {
       const gsi = await searchGsi(spotQuery, cache);
       if (gsi.data) {
@@ -212,7 +229,11 @@ async function main() {
       } else {
         console.log(`  地理院 (${gsi.cached ? "キャッシュ" : "API"}): ヒットなし`);
       }
-      if (!noWiki) {
+      const freshLocalWiki = localSourceCache?.sources?.find((s) => s.type === "wikipedia" && isSourceFresh(s));
+      if (!noWiki && freshLocalWiki) {
+        console.log(`  Wikipedia (ローカルページキャッシュ優先・API省略): 「${freshLocalWiki.title}」`);
+        console.log(`    概要: ${(freshLocalWiki.excerpt || "").slice(0, 220)}`);
+      } else if (!noWiki) {
         const wiki = await searchWikipedia(spotQuery, cache);
         if (wiki.data) {
           const alertStr = wiki.data.alerts.length > 0 ? ` [要注意: ${wiki.data.alerts.join(", ")}]` : "";
@@ -254,7 +275,8 @@ async function main() {
   }
 
   console.log(`=== 地理・実在性 低負荷裏取りレポート: ${targetTown.id} (${targetTown.title}) ===`);
-  console.log(`キャッシュ: ${CACHE_PATH}（TTL 180日 / 間隔 ${RATE_LIMIT_BASE_MS}ms+ / 上限 ${MAX_REQUESTS_PER_RUN}回）\n`);
+  console.log(`ローカルページキャッシュ(最優先): ${CACHE_ROOT_DIR}`);
+  console.log(`地理APIキャッシュ: ${CACHE_PATH}（TTL 180日 / 間隔 ${RATE_LIMIT_BASE_MS}ms+ / 上限 ${MAX_REQUESTS_PER_RUN}回）\n`);
 
   const route = estimateRouteKm(targetTown.cells || []);
   const estWalkHours = route.totalKm / 4.0 + (targetTown.cells?.length || 0) * 0.15;
@@ -263,6 +285,41 @@ async function main() {
 
   for (const cell of targetTown.cells || []) {
     console.log(`--- [マス${cell.position}] ${cell.spot_name} (${cell.id}) ---`);
+
+    // 1. ローカル複数ページキャッシュ（公式 > 一次ソース > Wikipedia）を最優先で照会
+    const localCache = loadSpotCache(cell);
+    let usedLocalWiki = false;
+    if (localCache && Array.isArray(localCache.sources) && localCache.sources.length > 0) {
+      const best = selectBestSource(localCache.sources);
+      console.log(`  [ページキャッシュ優先] 保持ソース ${localCache.sources.length}件:`);
+      for (const src of localCache.sources) {
+        const freshTag = isSourceFresh(src) ? "新鮮" : "期限切れ";
+        const alertStr = src.alerts?.length ? ` [要注意語句: ${src.alerts.join(", ")}]` : "";
+        console.log(`    - [${src.type}/${freshTag}] ${src.title || "(無題)"} -> ${src.url}${alertStr}`);
+        if (src.type === "wikipedia" && isSourceFresh(src)) {
+          usedLocalWiki = true;
+        }
+      }
+      if (best) {
+        if (!cell.source_url) {
+          console.log(`    [リンク未反映] 代表リンク候補あり: [${best.type}] ${best.url}`);
+        } else if (cell.source_url !== best.url || cell.source_type !== best.type) {
+          console.log(`    [リンク優先度確認] 現在: [${cell.source_type}] ${cell.source_url} / 推奨: [${best.type}] ${best.url}`);
+        } else {
+          console.log(`    [リンクOK] [${cell.source_type}] ${cell.source_url}`);
+        }
+      }
+      const combinedText = localCache.sources.map((s) => s.content_text || s.excerpt || "").join("\n");
+      const factIssues = compareArchitectureFacts(cell, combinedText);
+      for (const fi of factIssues) {
+        console.log(`    [要ファクト確認(キャッシュ照合)] ${fi}`);
+      }
+    } else if (cell.source_url) {
+      console.log(`  [リンク設定済・未キャッシュ] [${cell.source_type || "未指定"}] ${cell.source_url}`);
+    } else {
+      console.log(`  [ページキャッシュなし] manage_spot_sources.mjs --fetch-town ${targetTown.id} でキャッシュ可能`);
+    }
+
     try {
       if (!noNominatim && typeof cell.lat === "number" && typeof cell.lng === "number") {
         const rev = await reverseNominatim(cell.lat, cell.lng, cache);
@@ -279,7 +336,7 @@ async function main() {
         console.log(`  地理院検索 (${gsi.cached ? "キャッシュ" : "API"}): ヒットなし`);
       }
 
-      if (!noWiki) {
+      if (!noWiki && !usedLocalWiki) {
         const wiki = await searchWikipedia(cell.spot_name, cache);
         if (wiki.data) {
           const alertStr = wiki.data.alerts.length > 0 ? ` [要注意語句: ${wiki.data.alerts.join(", ")}]` : "";

@@ -2016,6 +2016,9 @@ html, body {
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px dotted rgba(27, 38, 59, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .btn-spot-google-map {
@@ -2037,6 +2040,36 @@ html, body {
 }
 
 .btn-spot-google-map:hover {
+  opacity: 0.94;
+}
+
+.btn-spot-source {
+  width: 100%;
+  background: linear-gradient(180deg, var(--navy-base) 0%, var(--navy-deep) 100%);
+  color: var(--kraft-light);
+  border: 1px solid var(--brass-base);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  font-family: var(--font-serif);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+}
+
+.btn-spot-source[data-source-type="primary"] {
+  background: linear-gradient(180deg, #354759 0%, #22303D 100%);
+}
+
+.btn-spot-source[data-source-type="wikipedia"] {
+  background: linear-gradient(180deg, #4A443C 0%, #322E28 100%);
+}
+
+.btn-spot-source:hover {
   opacity: 0.94;
 }
 

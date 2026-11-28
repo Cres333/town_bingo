@@ -39,6 +39,8 @@ export const VALID_ICONS = new Set([
 
 export const VALID_TOUR_TYPES = new Set(["walk", "wide"]);
 
+export const VALID_SOURCE_TYPES = new Set(["official", "primary", "wikipedia"]);
+
 export const TOWN_REQUIRED_FIELDS = [
   "id",
   "tour_type",
@@ -279,6 +281,27 @@ export function validateSingleTown(town, allTowns, isNewCandidate = false) {
       }
       if (cell.hint_level_1 && cell.hint_level_1.includes(name)) {
         warnings.push(`${label} hint_level_1 にスポット名 "${name}" が含まれています（ネタバレの恐れ）。`);
+      }
+    }
+
+    // 参考リンク（source_url / source_type）の整合性・ネタバレ検証
+    if (cell.source_url || cell.source_type) {
+      if (!cell.source_url || !cell.source_type) {
+        errors.push(`${label} source_url と source_type は必ずセットで指定してください。`);
+      } else {
+        if (!/^https?:\/\/\S+$/i.test(cell.source_url)) {
+          errors.push(`${label} source_url "${cell.source_url}" のURL形式が不正です。`);
+        }
+        if (!VALID_SOURCE_TYPES.has(cell.source_type)) {
+          errors.push(
+            `${label} source_type "${cell.source_type}" が不正です。許可値: official, primary, wikipedia`
+          );
+        }
+      }
+    }
+    for (const fieldName of ["title", "crop_target", "hint_level_1"]) {
+      if (typeof cell[fieldName] === "string" && /https?:\/\//i.test(cell[fieldName])) {
+        warnings.push(`${label} ${fieldName} にURLが含まれています（ネタバレ防止のため source_url に格納してください）。`);
       }
     }
 
