@@ -1,16 +1,20 @@
 #!/usr/bin/env node
 // ============================================================================
-// 街のパーツ収集・宝探しビンゴ — 地理・ルート・Wikipedia 無料API裏取りスクリプト
+// 街のパーツ収集・宝探しビンゴ — 地理・ルート・Wikipedia 低負荷・無料API裏取りスクリプト
 //
-// 特徴（低負荷・無料設計）:
+// 相手サーバーへの負荷防止設計:
 //   1. APIキー不要の無料公開APIのみ使用（国土地理院 / OpenStreetMap Nominatim / Wikipedia）
-//   2. リクエスト間に最低 1,200ms のウェイトを挟み、利用先サーバーへの負荷を抑制
-//   3. OSの一時ディレクトリに結果をローカルキャッシュし、同一スポットの重複リクエストを防止
-//   4. 1コース（9スポット）単位でのみ実行し、全件一括スクレイピングを禁止
+//   2. 完全直列実行＋リクエスト間隔 1,500ms 以上（＋ランダムジッター 0〜300ms）を強制
+//   3. OS一時ディレクトリに180日間（約半年）ローカルキャッシュし、同一クエリ・座標の再通信を防止
+//   4. 1回の実行あたり外部API呼び出し上限（最大25リクエスト）のハードキャップを搭載
+//   5. HTTP 429 / 503 を受けた場合はリトライ連打せず即座に通信を中断して安全撤退
+//   6. 全件一括実行を禁止し、1コース（最大9スポット）または1スポット単体のみ対応
 //
 // 使い方:
 //   node .agents/skills/town-bingo-area-reviewer/scripts/verify_geo_wiki.mjs --town <town_id>
 //   node .agents/skills/town-bingo-area-reviewer/scripts/verify_geo_wiki.mjs --json <candidate.json>
+//   node .agents/skills/town-bingo-area-reviewer/scripts/verify_geo_wiki.mjs --spot "<施設名>"
+//   オプション: --no-nominatim（逆ジオ省略） / --no-wiki（Wikipedia省略）
 // ============================================================================
 
 import fs from "node:fs";
@@ -18,12 +22,17 @@ import os from "node:os";
 import path from "node:path";
 import { estimateRouteKm, haversineKm, loadTowns } from "./common.mjs";
 
-const RATE_LIMIT_MS = 1200;
-const CACHE_PATH = path.join(os.tmpdir(), "town_bingo_geo_wiki_cache_v1.json");
-const USER_AGENT = "town-bingo-area-reviewer/1.0 (local-research-helper)";
+const RATE_LIMIT_BASE_MS = 1500;
+const RATE_LIMIT_JITTER_MS = 300;
+const MAX_REQUESTS_PER_RUN = 25;
+const CACHE_TTL_MS = 180 * 24 * 60 * 60 * 1000; // 180日（約半年）
+const CACHE_PATH = path.join(os.tmpdir(), "town_bingo_geo_wiki_cache_v2.json");
+const USER_AGENT = "town-bingo-area-helper/1.1 (low-rate-local-tool)";
 const ALERT_KEYWORDS = ["閉館", "解体", "廃止", "休館", "休業", "移転", "取り壊し", "現存しない", "焼失"];
 
 let lastRequestAt = 0;
+let requestCount = 0;
+let abortedByRateLimit = false;
 
 function loadCache() {
   try {
@@ -40,17 +49,41 @@ function saveCache(cache) {
   try {
     fs.writeFileSync(CACHE_PATH, JSON.stringify(cache, null, 2), "utf8");
   } catch {
-    // キャッシュ書き込み失敗は致命的ではないため無視
+    // キャッシュ書き込み失敗は無視
   }
 }
 
+function getCached(bucket, key) {
+  const entry = bucket[key];
+  if (!entry || typeof entry !== "object" || !("ts" in entry)) return undefined;
+  if (Date.now() - entry.ts > CACHE_TTL_MS) {
+    delete bucket[key];
+    return undefined;
+  }
+  return entry.value;
+}
+
+function setCached(bucket, key, value) {
+  bucket[key] = { ts: Date.now(), value };
+}
+
 async function throttledFetchJson(url) {
+  if (abortedByRateLimit) {
+    throw new Error("相手サーバーの負荷保護のため通信を中断しました");
+  }
+  if (requestCount >= MAX_REQUESTS_PER_RUN) {
+    abortedByRateLimit = true;
+    throw new Error(`1実行あたりのAPI上限（${MAX_REQUESTS_PER_RUN}回）に達したため通信を停止しました`);
+  }
+
   const now = Date.now();
-  const waitMs = Math.max(0, RATE_LIMIT_MS - (now - lastRequestAt));
-  if (waitMs > 0) {
+  const jitter = Math.floor(Math.random() * RATE_LIMIT_JITTER_MS);
+  const waitMs = Math.max(0, RATE_LIMIT_BASE_MS + jitter - (now - lastRequestAt));
+  if (waitMs > 0 && lastRequestAt > 0) {
     await new Promise((r) => setTimeout(r, waitMs));
   }
   lastRequestAt = Date.now();
+  requestCount++;
 
   const res = await fetch(url, {
     headers: {
@@ -58,15 +91,20 @@ async function throttledFetchJson(url) {
       Accept: "application/json",
     },
   });
+
+  if (res.status === 429 || res.status === 503) {
+    abortedByRateLimit = true;
+    throw new Error(`HTTP ${res.status}（アクセス制限/高負荷応答）を受信したため即座に中断しました`);
+  }
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status} (${url})`);
+    throw new Error(`HTTP ${res.status}`);
   }
   return res.json();
 }
 
-// 1. 国土地理院 ジオコーディングAPI（日本の地名・施設検索）
 async function searchGsi(query, cache) {
-  if (cache.gsi[query]) return { data: cache.gsi[query], cached: true };
+  const hit = getCached(cache.gsi, query);
+  if (hit !== undefined) return { data: hit, cached: true };
   const url = `https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(query)}`;
   const json = await throttledFetchJson(url);
   const top = Array.isArray(json) && json.length > 0 ? json[0] : null;
@@ -77,14 +115,14 @@ async function searchGsi(query, cache) {
         lng: top.geometry?.coordinates?.[0],
       }
     : null;
-  cache.gsi[query] = result;
+  setCached(cache.gsi, query, result);
   return { data: result, cached: false };
 }
 
-// 2. Nominatim 逆ジオコーディング（座標から都道府県・市区町村を確認）
 async function reverseNominatim(lat, lng, cache) {
   const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-  if (cache.nominatim[key]) return { data: cache.nominatim[key], cached: true };
+  const hit = getCached(cache.nominatim, key);
+  if (hit !== undefined) return { data: hit, cached: true };
   const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=ja`;
   const json = await throttledFetchJson(url);
   const addr = json.address || {};
@@ -93,40 +131,74 @@ async function reverseNominatim(lat, lng, cache) {
     province: addr.province || addr.state || "",
     city: addr.city || addr.town || addr.village || addr.ward || "",
   };
-  cache.nominatim[key] = result;
+  setCached(cache.nominatim, key, result);
   return { data: result, cached: false };
 }
 
-// 3. 日本語Wikipedia API（施設の実在性・閉館/解体キーワード確認）
 async function searchWikipedia(spotName, cache) {
   const cleanName = spotName.replace(/[（(][^）)]*[）)]/g, "").trim();
-  if (cache.wiki[cleanName]) return { data: cache.wiki[cleanName], cached: true };
+  const hit = getCached(cache.wiki, cleanName);
+  if (hit !== undefined) return { data: hit, cached: true };
 
-  const searchUrl = `https://ja.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanName)}&srlimit=1&format=json`;
-  const searchJson = await throttledFetchJson(searchUrl);
-  const hit = searchJson?.query?.search?.[0];
-  if (!hit) {
-    cache.wiki[cleanName] = null;
+  // 1回のAPI呼び出しで検索＋冒頭抜粋をまとめて取得（generator=search で通信回数を半減）
+  const url =
+    `https://ja.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanName)}` +
+    `&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&exchars=220&format=json`;
+  const json = await throttledFetchJson(url);
+  const pages = json?.query?.pages ? Object.values(json.query.pages) : [];
+  const page = pages[0];
+  if (!page) {
+    setCached(cache.wiki, cleanName, null);
     return { data: null, cached: false };
   }
 
-  const extractUrl = `https://ja.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&pageids=${hit.pageid}&format=json`;
-  const extractJson = await throttledFetchJson(extractUrl);
-  const page = extractJson?.query?.pages?.[String(hit.pageid)];
-  const extract = page?.extract || "";
+  const extract = (page.extract || "").replace(/\s+/g, " ");
   const alerts = ALERT_KEYWORDS.filter((kw) => extract.includes(kw));
-
   const result = {
-    title: hit.title,
-    extract: extract.slice(0, 180).replace(/\s+/g, " "),
+    title: page.title,
+    extract: extract.slice(0, 180),
     alerts,
   };
-  cache.wiki[cleanName] = result;
+  setCached(cache.wiki, cleanName, result);
   return { data: result, cached: false };
 }
 
 async function main() {
   const args = process.argv.slice(2);
+  const noNominatim = args.includes("--no-nominatim");
+  const noWiki = args.includes("--no-wiki");
+  const cache = loadCache();
+
+  // 単一スポット調査モード（新規追加時の軽量照会用）
+  const spotIdx = args.indexOf("--spot");
+  if (spotIdx !== -1 && args[spotIdx + 1]) {
+    const spotQuery = args[spotIdx + 1];
+    console.log(`=== 単体スポット低負荷照会: "${spotQuery}" ===`);
+    try {
+      const gsi = await searchGsi(spotQuery, cache);
+      if (gsi.data) {
+        console.log(`  地理院 (${gsi.cached ? "キャッシュ" : "API"}): ${gsi.data.title} -> lat: ${gsi.data.lat}, lng: ${gsi.data.lng}`);
+      } else {
+        console.log(`  地理院 (${gsi.cached ? "キャッシュ" : "API"}): ヒットなし`);
+      }
+      if (!noWiki) {
+        const wiki = await searchWikipedia(spotQuery, cache);
+        if (wiki.data) {
+          const alertStr = wiki.data.alerts.length > 0 ? ` [要注意: ${wiki.data.alerts.join(", ")}]` : "";
+          console.log(`  Wikipedia (${wiki.cached ? "キャッシュ" : "API"}): 「${wiki.data.title}」${alertStr}`);
+          console.log(`    概要: ${wiki.data.extract}`);
+        } else {
+          console.log(`  Wikipedia (${wiki.cached ? "キャッシュ" : "API"}): ヒットなし`);
+        }
+      }
+    } catch (err) {
+      console.log(`  [通信エラー] ${err.message}`);
+    }
+    saveCache(cache);
+    console.log(`完了（今回API通信回数: ${requestCount}回 / 上限: ${MAX_REQUESTS_PER_RUN}回）`);
+    return;
+  }
+
   const dataJsPath = path.resolve(process.cwd(), "data.js");
   if (!fs.existsSync(dataJsPath)) {
     console.error("エラー: カレントディレクトリに data.js が見つかりません。");
@@ -134,23 +206,24 @@ async function main() {
   }
 
   let targetTown = null;
-  if (args[0] === "--town" && args[1]) {
+  const townIdx = args.indexOf("--town");
+  const jsonIdx = args.indexOf("--json");
+  if (townIdx !== -1 && args[townIdx + 1]) {
     const towns = loadTowns(dataJsPath);
-    targetTown = towns.find((t) => t.id === args[1]);
+    targetTown = towns.find((t) => t.id === args[townIdx + 1]);
     if (!targetTown) {
-      console.error(`エラー: コース "${args[1]}" が見つかりません。`);
+      console.error(`エラー: コース "${args[townIdx + 1]}" が見つかりません。`);
       process.exit(1);
     }
-  } else if (args[0] === "--json" && args[1]) {
-    targetTown = JSON.parse(fs.readFileSync(args[1], "utf8"));
+  } else if (jsonIdx !== -1 && args[jsonIdx + 1]) {
+    targetTown = JSON.parse(fs.readFileSync(args[jsonIdx + 1], "utf8"));
   } else {
-    console.error("使い方: --town <town_id> または --json <candidate.json> を指定してください（全件一括実行は負荷防止のため禁止）。");
+    console.error("使い方: --town <town_id> / --json <candidate.json> / --spot \"<施設名>\" を指定してください。");
     process.exit(1);
   }
 
-  const cache = loadCache();
-  console.log(`=== 地理・実在性 裏取りレポート: ${targetTown.id} (${targetTown.title}) ===`);
-  console.log(`キャッシュ保存先: ${CACHE_PATH}\n`);
+  console.log(`=== 地理・実在性 低負荷裏取りレポート: ${targetTown.id} (${targetTown.title}) ===`);
+  console.log(`キャッシュ: ${CACHE_PATH}（TTL 180日 / 間隔 ${RATE_LIMIT_BASE_MS}ms+ / 上限 ${MAX_REQUESTS_PER_RUN}回）\n`);
 
   const route = estimateRouteKm(targetTown.cells || []);
   const estWalkHours = route.totalKm / 4.0 + (targetTown.cells?.length || 0) * 0.15;
@@ -160,14 +233,11 @@ async function main() {
   for (const cell of targetTown.cells || []) {
     console.log(`--- [マス${cell.position}] ${cell.spot_name} (${cell.id}) ---`);
     try {
-      // 逆ジオコーディング
-      const rev = await reverseNominatim(cell.lat, cell.lng, cache);
-      console.log(`  座標所在地 (${rev.cached ? "キャッシュ" : "API"}): ${rev.data.province} ${rev.data.city} (${rev.data.display_name.slice(0, 60)})`);
-      if (targetTown.prefecture_group && rev.data.display_name && !rev.data.display_name.includes(targetTown.region_group === "北海道" ? "北海道" : "")) {
-        // 緩やかな地域チェック（詳細確認は display_name で行う）
+      if (!noNominatim && typeof cell.lat === "number" && typeof cell.lng === "number") {
+        const rev = await reverseNominatim(cell.lat, cell.lng, cache);
+        console.log(`  座標所在地 (${rev.cached ? "キャッシュ" : "API"}): ${rev.data.province} ${rev.data.city} (${rev.data.display_name.slice(0, 60)})`);
       }
 
-      // 国土地理院検索で座標ズレ確認
       const query = cell.map_query || cell.spot_name;
       const gsi = await searchGsi(query, cache);
       if (gsi.data && typeof gsi.data.lat === "number") {
@@ -175,23 +245,26 @@ async function main() {
         const flag = diffM > 500 ? " [注意: 500m以上乖離]" : "";
         console.log(`  地理院検索 (${gsi.cached ? "キャッシュ" : "API"}): "${gsi.data.title}" との差 約${Math.round(diffM)}m${flag}`);
       } else {
-        console.log(`  地理院検索 (${gsi.cached ? "キャッシュ" : "API"}): ヒットなし（施設名のため未登録の可能性あり）`);
+        console.log(`  地理院検索 (${gsi.cached ? "キャッシュ" : "API"}): ヒットなし`);
       }
 
-      // Wikipedia照合
-      const wiki = await searchWikipedia(cell.spot_name, cache);
-      if (wiki.data) {
-        const alertStr = wiki.data.alerts.length > 0 ? ` [要注意語句: ${wiki.data.alerts.join(", ")}]` : "";
-        console.log(`  Wikipedia (${wiki.cached ? "キャッシュ" : "API"}): 「${wiki.data.title}」${alertStr}`);
-        console.log(`    概要: ${wiki.data.extract}...`);
-      } else {
-        console.log(`  Wikipedia (${wiki.cached ? "キャッシュ" : "API"}): 記事ヒットなし（Web検索での手動裏取りを推奨）`);
+      if (!noWiki) {
+        const wiki = await searchWikipedia(cell.spot_name, cache);
+        if (wiki.data) {
+          const alertStr = wiki.data.alerts.length > 0 ? ` [要注意語句: ${wiki.data.alerts.join(", ")}]` : "";
+          console.log(`  Wikipedia (${wiki.cached ? "キャッシュ" : "API"}): 「${wiki.data.title}」${alertStr}`);
+          console.log(`    概要: ${wiki.data.extract}...`);
+        } else {
+          console.log(`  Wikipedia (${wiki.cached ? "キャッシュ" : "API"}): 記事ヒットなし`);
+        }
       }
     } catch (err) {
-      console.log(`  [API取得エラー] ${err.message}`);
+      console.log(`  [通信エラー] ${err.message}`);
+      if (abortedByRateLimit) break;
     }
     saveCache(cache);
   }
+  console.log(`\n完了（今回API通信回数: ${requestCount}回 / 上限: ${MAX_REQUESTS_PER_RUN}回）`);
 }
 
 main();

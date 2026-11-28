@@ -51,7 +51,7 @@ description: >-
 
 ### ステップ 2: 無料APIによる地理・ルート・実在性の自動裏取り（任意／推奨）
 
-ネットワーク環境がある場合は、低負荷設計の補助スクリプト（国土地理院・OpenStreetMap Nominatim・Wikipedia API を 1.2秒間隔＋ローカルキャッシュで照会）を実行し、座標所在地・座標ズレ・巡回総距離・Wikipediaの閉館/解体キーワードを自動確認する。
+ネットワーク環境がある場合は、低負荷設計の補助スクリプト（国土地理院・OpenStreetMap Nominatim・Wikipedia API を 1.5秒+ジッター間隔・180日キャッシュ・1実行上限25回・429/503即撤退で照会）を実行し、座標所在地・座標ズレ・巡回総距離・Wikipediaの閉館/解体キーワードを自動確認する。
 - 既存コースを裏取りする場合:
   ```powershell
   node .agents/skills/town-bingo-area-reviewer/scripts/verify_geo_wiki.mjs --town <town_id>
@@ -59,6 +59,10 @@ description: >-
 - 新規・更新案を裏取りする場合:
   ```powershell
   node .agents/skills/town-bingo-area-reviewer/scripts/verify_geo_wiki.mjs --json <candidate.json>
+  ```
+- 1スポットだけ軽量照会する場合（オプションで `--no-nominatim` / `--no-wiki` も指定可）:
+  ```powershell
+  node .agents/skills/town-bingo-area-reviewer/scripts/verify_geo_wiki.mjs --spot "<施設名>"
   ```
 
 さらに、APIで拾えない最新状況（長期工事中・外観の撮影可否・建築詳細）は `search_web` を使って補完する。
@@ -88,6 +92,8 @@ description: >-
 
 ### ステップ 4: スキーマ・`app.js` 仕様との整合性確認
 
+- すべてのスポットが**単一都道府県内**に収まっており、都道府県をまたいでいないこと。
+- 別コースの別スポットと 50m 以内に隣接していないこと（同一ランドマークの連動であれば `spot_key` を一致させる）。
 - `tour_type` が `"walk"`（散策：〜3時間・車不要）または `"wide"`（広域：半日〜週末探検）のいずれかであり、コースの距離規模と整合していること。
 - `region_group` が許可値（`北海道`, `東北`, `関東`, `東海`, `北陸`, `近畿`, `中国・四国`, `九州`, `甲信越`）のいずれかであること。
 - `icon_type` が `app.js` で定義された 17種類のいずれかであること：
