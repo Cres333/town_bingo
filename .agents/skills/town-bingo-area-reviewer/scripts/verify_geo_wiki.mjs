@@ -29,6 +29,37 @@ const CACHE_TTL_MS = 180 * 24 * 60 * 60 * 1000; // 180日（約半年）
 const CACHE_PATH = path.join(os.tmpdir(), "town_bingo_geo_wiki_cache_v2.json");
 const USER_AGENT = "town-bingo-area-helper/1.1 (low-rate-local-tool)";
 const ALERT_KEYWORDS = ["閉館", "解体", "廃止", "休館", "休業", "移転", "取り壊し", "現存しない", "焼失"];
+const HERITAGE_KEYWORDS = ["世界遺産", "世界文化遺産", "世界自然遺産", "国宝", "重要文化財", "登録有形文化財", "特別名勝", "特別史跡"];
+
+function extractYears(text) {
+  if (!text) return [];
+  const matches = text.match(/(1[0-9]{3}|20[0-2][0-9])年/g) || [];
+  return [...new Set(matches.map((m) => m.replace("年", "")))];
+}
+
+function compareArchitectureFacts(cell, wikiExtract) {
+  const issues = [];
+  if (!wikiExtract) return issues;
+
+  // 1. 西暦年の突合（built_year に西暦があり、Wikipedia 冒頭にも西暦があるのに1つも一致しない場合）
+  const cellYears = extractYears(cell.built_year);
+  const wikiYears = extractYears(wikiExtract);
+  if (cellYears.length > 0 && wikiYears.length > 0) {
+    const overlap = cellYears.some((y) => wikiYears.includes(y));
+    if (!overlap) {
+      issues.push(`年号不一致の可能性（データ: ${cellYears.join("/")}年 vs Wiki冒頭: ${wikiYears.join("/")}年）`);
+    }
+  }
+
+  // 2. 文化財区分の突合（データ側で「国宝」「世界遺産」等を主張しているが Wiki 冒頭に言及がない場合）
+  const cellMeta = `${cell.category || ""} ${cell.sub_category || ""} ${cell.architect_note || ""}`;
+  for (const kw of ["国宝", "重要文化財", "登録有形文化財"]) {
+    if (cellMeta.includes(kw) && !wikiExtract.includes(kw)) {
+      issues.push(`文化財区分「${kw}」がWiki冒頭に未記載（要確認）`);
+    }
+  }
+  return issues;
+}
 
 let lastRequestAt = 0;
 let requestCount = 0;
@@ -140,10 +171,10 @@ async function searchWikipedia(spotName, cache) {
   const hit = getCached(cache.wiki, cleanName);
   if (hit !== undefined) return { data: hit, cached: true };
 
-  // 1回のAPI呼び出しで検索＋冒頭抜粋をまとめて取得（generator=search で通信回数を半減）
+  // 1回のAPI呼び出しで検索＋冒頭抜粋をまとめて取得（generator=search で通信回数を半減・建築ファクト突合用に500文字取得）
   const url =
     `https://ja.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanName)}` +
-    `&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&exchars=220&format=json`;
+    `&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&exchars=500&format=json`;
   const json = await throttledFetchJson(url);
   const pages = json?.query?.pages ? Object.values(json.query.pages) : [];
   const page = pages[0];
@@ -156,7 +187,7 @@ async function searchWikipedia(spotName, cache) {
   const alerts = ALERT_KEYWORDS.filter((kw) => extract.includes(kw));
   const result = {
     title: page.title,
-    extract: extract.slice(0, 180),
+    extract: extract.slice(0, 480),
     alerts,
   };
   setCached(cache.wiki, cleanName, result);
@@ -253,7 +284,11 @@ async function main() {
         if (wiki.data) {
           const alertStr = wiki.data.alerts.length > 0 ? ` [要注意語句: ${wiki.data.alerts.join(", ")}]` : "";
           console.log(`  Wikipedia (${wiki.cached ? "キャッシュ" : "API"}): 「${wiki.data.title}」${alertStr}`);
-          console.log(`    概要: ${wiki.data.extract}...`);
+          console.log(`    概要: ${wiki.data.extract.slice(0, 180)}...`);
+          const factIssues = compareArchitectureFacts(cell, wiki.data.extract);
+          for (const fi of factIssues) {
+            console.log(`    [要ファクト確認] ${fi}`);
+          }
         } else {
           console.log(`  Wikipedia (${wiki.cached ? "キャッシュ" : "API"}): 記事ヒットなし`);
         }

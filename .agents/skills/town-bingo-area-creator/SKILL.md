@@ -45,6 +45,7 @@ node .agents/skills/town-bingo-area-reviewer/scripts/validate_area.mjs --search 
    - 裏取りができないスポットは採用せず、同県内の確実な代替スポットを選ぶ。
 3. [schema_cheatsheet.md](./references/schema_cheatsheet.md) に従い、ひな形JSONの全項目を埋める。
    - **ネタバレ禁止**: `title`・`crop_target`・`hint_level_1` に `spot_name` を入れない。
+   - **外観ディテール厳格ルール**: 外壁素材・色・屋根形状・層数・設計者・文化財区分は、検索結果や公式資料で確認できた事実のみを書き、推測で建築用語を足さない。
 
 ### ステップ 3: 静的検証＋低負荷API裏取りでエラー・警告をゼロにする
 
