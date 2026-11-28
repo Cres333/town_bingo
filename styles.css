@@ -2043,7 +2043,7 @@ html, body {
   opacity: 0.94;
 }
 
-.btn-spot-source {
+.btn-spot-web-search {
   width: 100%;
   background: linear-gradient(180deg, var(--navy-base) 0%, var(--navy-deep) 100%);
   color: var(--kraft-light);
@@ -2061,15 +2061,7 @@ html, body {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
 }
 
-.btn-spot-source[data-source-type="primary"] {
-  background: linear-gradient(180deg, #354759 0%, #22303D 100%);
-}
-
-.btn-spot-source[data-source-type="wikipedia"] {
-  background: linear-gradient(180deg, #4A443C 0%, #322E28 100%);
-}
-
-.btn-spot-source:hover {
+.btn-spot-web-search:hover {
   opacity: 0.94;
 }
 

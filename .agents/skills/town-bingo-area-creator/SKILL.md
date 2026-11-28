@@ -46,7 +46,6 @@ node .agents/skills/town-bingo-area-reviewer/scripts/validate_area.mjs --search 
    - Wikipedia・公式ページで裏取りができないスポットは採用せず、同県内の確実な代替スポットを選ぶ。
 3. [schema_cheatsheet.md](./references/schema_cheatsheet.md) に従い、ひな形JSONの全項目を埋める。
    - **ネタバレ禁止**: `title`・`crop_target`・`hint_level_1` に `spot_name` や URL を入れない。
-   - **代表リンク紐づけ（ネタバレ防止）**: 各スポットに優先度 **`official`（公式ページ） > `primary`（一次ソース：自治体・文化庁等） > `wikipedia`** で1件だけ `source_url` / `source_type` を設定する（UIではヒント2開放・採集後のみ表示）。
    - **複数ページキャッシュ**: 公式ページ・一次ソース・Wikipedia の複数ページを `.cache/spot_sources/` へキャッシュしておくと、以後の検証で優先利用される（1コース最大9スポット単位・同一ドメイン3.0秒+間隔・Wikipedia上限9回・429時15分クールダウン・一括バッチ禁止）：
      ```powershell
      # 候補JSONの複数ページを低負荷取得・キャッシュ

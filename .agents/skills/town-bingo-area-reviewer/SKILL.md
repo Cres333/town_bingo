@@ -56,11 +56,11 @@ description: >-
 ### ステップ 2: ローカル複数ページキャッシュ優先＋無料APIによる自動裏取り
 
 ネットワーク環境がある場合、まずワークスペース内の複数ページキャッシュ（`.cache/spot_sources/`）を優先利用する。
-未キャッシュのコースや追加の公式・一次ソースページを保存する場合は、`manage_spot_sources.mjs` を使って**1コース単位（最大9スポット・同一ドメイン3.0秒+間隔・総通信上限20回・Wikipedia上限9回・429/503受信時は15分間クールダウン・一括バッチ禁止）**で取得・キャッシュし、優先度 **`official`（公式ページ） > `primary`（一次ソース） > `wikipedia`** に基づいて代表リンク1件（`source_url` / `source_type`）を紐づける：
+未キャッシュのコースや追加の公式・一次ソースページを保存する場合は、`manage_spot_sources.mjs` を使って**1コース単位（最大9スポット・同一ドメイン3.0秒+間隔・総通信上限20回・Wikipedia上限9回・429/503受信時は15分間クールダウン・一括バッチ禁止）**で取得・キャッシュし、検証時のローカル優先ソースとして活用する：
 ```powershell
 # キャッシュ状況確認（通信ゼロ）
 node .agents/skills/town-bingo-area-reviewer/scripts/manage_spot_sources.mjs --status
-# コースの複数ページを低負荷取得・キャッシュ（--apply で data.js へ代表リンク反映も可）
+# コースの複数ページを低負荷取得・キャッシュ
 node .agents/skills/town-bingo-area-reviewer/scripts/manage_spot_sources.mjs --fetch-town <town_id>
 # 公式ページ・一次ソースを手動で追加キャッシュ（複数URL登録可）
 node .agents/skills/town-bingo-area-reviewer/scripts/manage_spot_sources.mjs --add --spot "<spot_keyまたは施設名>" --url "<URL>" --type <official|primary|wikipedia>
