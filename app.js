@@ -50,6 +50,8 @@
   let cropModalState = null;
   let batchGpsOpen = false;
   let batchGpsItems = [];
+  let batchGpsSessionId = 0;
+  let batchGpsRegistering = false;
   let unreadCompendiumCount = 0; // 図鑑タブを開くと消える新着バッジ件数
   let confettiAnimId = null;
 
@@ -1388,6 +1390,34 @@
       }
     }
 
+    if (!date && !gps) {
+      // JPEG以外（HEIC/HEIF/WebP等）のコンテナ内に埋め込まれた Exif\0\0 + TIFFヘッダを探索
+      try {
+        const bytes = new Uint8Array(buffer);
+        const searchLimit = Math.min(bytes.length - 14, 262144);
+        for (let i = 0; i <= searchLimit; i++) {
+          if (
+            bytes[i] === 0x45 && // 'E'
+            bytes[i + 1] === 0x78 && // 'x'
+            bytes[i + 2] === 0x69 && // 'i'
+            bytes[i + 3] === 0x66 && // 'f'
+            bytes[i + 4] === 0x00 &&
+            bytes[i + 5] === 0x00
+          ) {
+            const tiffStart = i + 6;
+            const metaFromTiff = parseTiffExifDate(view, tiffStart, bytes.length);
+            if (metaFromTiff) {
+              if (metaFromTiff.date && !date) date = metaFromTiff.date;
+              if (metaFromTiff.gps && !gps) gps = metaFromTiff.gps;
+              if (date && gps) break;
+            }
+          }
+        }
+      } catch (e) {
+        // 無視
+      }
+    }
+
     if (!date) {
       try {
         const bytes = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 65536));
@@ -1415,6 +1445,13 @@
   }
 
   function extractPhotoMetadataFromFile(file, callback) {
+    let finished = false;
+    const finishOnce = (result) => {
+      if (finished) return;
+      finished = true;
+      callback(result);
+    };
+
     const getFallbackDate = () => {
       if (file && typeof file.lastModified === "number" && file.lastModified > 0) {
         const d = formatDateObj(new Date(file.lastModified));
@@ -1424,7 +1461,7 @@
     };
 
     if (!file || typeof FileReader === "undefined") {
-      return callback({ date: getFallbackDate(), gps: null });
+      return finishOnce({ date: getFallbackDate(), gps: null });
     }
 
     try {
@@ -1433,21 +1470,24 @@
       reader.onload = function (e) {
         try {
           const meta = parseExifMetadataFromBuffer(e.target.result);
-          return callback({
+          return finishOnce({
             date: meta.date || getFallbackDate(),
             gps: meta.gps || null
           });
         } catch (err) {
           console.warn("EXIFメタデータの解析をスキップしました:", err);
         }
-        callback({ date: getFallbackDate(), gps: null });
+        finishOnce({ date: getFallbackDate(), gps: null });
       };
       reader.onerror = function () {
-        callback({ date: getFallbackDate(), gps: null });
+        finishOnce({ date: getFallbackDate(), gps: null });
+      };
+      reader.onabort = function () {
+        finishOnce({ date: getFallbackDate(), gps: null });
       };
       reader.readAsArrayBuffer(slice);
     } catch (err) {
-      callback({ date: getFallbackDate(), gps: null });
+      finishOnce({ date: getFallbackDate(), gps: null });
     }
   }
 
@@ -1487,31 +1527,112 @@
     }
   }
 
-  function processUploadedImageFile(file, callback) {
-    extractPhotoDateFromFile(file, function (capturedDate) {
-      const reader = new FileReader();
-      reader.onload = function (e) {
+  function processUploadedImageFile(file, callback, knownCapturedDate = null) {
+    const runDecode = (capturedDate) => {
+      let settled = false;
+      let objectUrl = null;
+      let timeoutId = null;
+
+      const cleanup = () => {
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+          timeoutId = null;
+        }
+        if (objectUrl) {
+          try {
+            URL.revokeObjectURL(objectUrl);
+          } catch (e) {}
+          objectUrl = null;
+        }
+      };
+
+      const finish = (dataUrl, errorReason = null) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        callback(dataUrl, capturedDate, errorReason);
+      };
+
+      if (!file) {
+        return finish(null, "ファイルが見つかりません");
+      }
+
+      // ブラウザの画像デコードが応答しない場合の安全タイムアウト（15秒）
+      timeoutId = setTimeout(() => {
+        finish(null, "画像の読み込みがタイムアウトしました");
+      }, 15000);
+
+      const loadImageFromSrc = (src) => {
         const img = new Image();
         img.onload = function () {
-          const canvas = document.createElement("canvas");
-          const targetSize = 800;
-          canvas.width = targetSize;
-          canvas.height = targetSize;
-          const ctx = canvas.getContext("2d");
+          try {
+            if (!img.width || !img.height) {
+              return finish(null, "画像のサイズが取得できませんでした");
+            }
+            const canvas = document.createElement("canvas");
+            const targetSize = 800;
+            canvas.width = targetSize;
+            canvas.height = targetSize;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              return finish(null, "画像変換コンテキストを取得できませんでした");
+            }
 
-          // 中央正方形トリミング計算（高精細800×800px）
-          const minSide = Math.min(img.width, img.height);
-          const sx = (img.width - minSide) / 2;
-          const sy = (img.height - minSide) / 2;
+            // 中央正方形トリミング計算（高精細800×800px）
+            const minSide = Math.min(img.width, img.height);
+            const sx = (img.width - minSide) / 2;
+            const sy = (img.height - minSide) / 2;
 
-          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, targetSize, targetSize);
-          const compressedDataUrl = encodeCanvasHighQuality(canvas, 0.86);
-          callback(compressedDataUrl, capturedDate);
+            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, targetSize, targetSize);
+            const compressedDataUrl = encodeCanvasHighQuality(canvas, 0.86);
+            if (!compressedDataUrl) {
+              return finish(null, "画像の圧縮に失敗しました");
+            }
+            finish(compressedDataUrl, null);
+          } catch (err) {
+            console.warn("画像の変換処理に失敗しました:", err);
+            finish(null, "画像の変換中にエラーが発生しました");
+          }
         };
-        img.src = e.target.result;
+        img.onerror = function () {
+          finish(null, "このブラウザで読み込めない画像形式（HEIC等）または破損ファイルです");
+        };
+        img.src = src;
       };
-      reader.readAsDataURL(file);
-    });
+
+      // ObjectURL を優先利用（DataURL より省メモリ・高速）
+      if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        try {
+          objectUrl = URL.createObjectURL(file);
+          loadImageFromSrc(objectUrl);
+          return;
+        } catch (err) {
+          // フォールバックへ
+        }
+      }
+
+      try {
+        const reader = new FileReader();
+        reader.onload = function (e) {
+          loadImageFromSrc(e.target.result);
+        };
+        reader.onerror = function () {
+          finish(null, "ファイルの読み込みに失敗しました");
+        };
+        reader.onabort = function () {
+          finish(null, "ファイルの読み込みが中断されました");
+        };
+        reader.readAsDataURL(file);
+      } catch (err) {
+        finish(null, "ファイルの読み込みを開始できませんでした");
+      }
+    };
+
+    if (knownCapturedDate) {
+      runDecode(knownCapturedDate);
+    } else {
+      extractPhotoDateFromFile(file, runDecode);
+    }
   }
 
   // ==========================================================================
@@ -3259,12 +3380,36 @@
     return best;
   }
 
+  function resetBatchGpsRegisterButton() {
+    const regBtn = document.getElementById("btn-batch-gps-register");
+    if (regBtn) {
+      regBtn.disabled = false;
+      regBtn.innerHTML = "<span>✓ 選択した写真をまとめて採集登録</span>";
+    }
+  }
+
+  function isSupportedImageFile(file) {
+    if (!file) return false;
+    if (file.type && file.type.startsWith("image/")) return true;
+    const name = (file.name || "").toLowerCase();
+    return /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(name);
+  }
+
   function openBatchGpsModal() {
+    batchGpsSessionId++;
+    batchGpsRegistering = false;
     const town = getTownById(state.selectedTownId);
     const badge = document.getElementById("batch-gps-course-badge");
     if (badge && town) {
       badge.textContent = `優先: ${town.prefecture_group || town.specimen_prefix}（全国照合対応）`;
     }
+    batchGpsItems.forEach((item) => {
+      if (item.thumbUrl) {
+        try {
+          URL.revokeObjectURL(item.thumbUrl);
+        } catch (e) {}
+      }
+    });
     batchGpsItems = [];
     const listEl = document.getElementById("batch-gps-list");
     const statusEl = document.getElementById("batch-gps-status");
@@ -3272,6 +3417,7 @@
     if (listEl) listEl.innerHTML = "";
     if (statusEl) statusEl.style.display = "none";
     if (footerEl) footerEl.style.display = "none";
+    resetBatchGpsRegisterButton();
 
     const backdrop = document.getElementById("batch-gps-modal-backdrop");
     if (backdrop) backdrop.classList.add("open");
@@ -3282,6 +3428,8 @@
   }
 
   function closeBatchGpsModal() {
+    batchGpsSessionId++;
+    batchGpsRegistering = false;
     const backdrop = document.getElementById("batch-gps-modal-backdrop");
     if (backdrop) backdrop.classList.remove("open");
     batchGpsItems.forEach((item) => {
@@ -3293,6 +3441,7 @@
     });
     batchGpsItems = [];
     batchGpsOpen = false;
+    resetBatchGpsRegisterButton();
   }
 
   function renderBatchGpsList() {
@@ -3387,13 +3536,28 @@
   }
 
   function handleBatchGpsFiles(fileList) {
-    const files = Array.from(fileList || []).filter((f) => f && f.type.startsWith("image/"));
-    if (files.length === 0) return;
-
+    const files = Array.from(fileList || []).filter((f) => isSupportedImageFile(f));
     const statusEl = document.getElementById("batch-gps-status");
+    const listEl = document.getElementById("batch-gps-list");
+    const footerEl = document.getElementById("batch-gps-footer");
+
+    if (files.length === 0) {
+      if (statusEl) {
+        statusEl.style.display = "block";
+        statusEl.textContent = "対応する画像ファイルが見つかりませんでした（JPEG / PNG / WebP 等を選択してください）。";
+      }
+      return;
+    }
+
+    const sessionId = ++batchGpsSessionId;
+    batchGpsRegistering = false;
+    resetBatchGpsRegisterButton();
+
+    if (listEl) listEl.innerHTML = "";
+    if (footerEl) footerEl.style.display = "none";
     if (statusEl) {
       statusEl.style.display = "block";
-      statusEl.textContent = `${files.length}枚の写真を解析中...`;
+      statusEl.textContent = `写真を解析中... (0 / ${files.length}枚)`;
     }
 
     batchGpsItems.forEach((it) => {
@@ -3403,62 +3567,159 @@
         } catch (e) {}
       }
     });
-    batchGpsItems = [];
+    batchGpsItems = new Array(files.length);
 
-    let remaining = files.length;
-    files.forEach((file) => {
+    let nextIndex = 0;
+    let completed = 0;
+    const concurrency = Math.min(4, files.length);
+
+    const runWorker = () => {
+      if (sessionId !== batchGpsSessionId) return;
+      if (nextIndex >= files.length) return;
+
+      const currentIdx = nextIndex++;
+      const file = files[currentIdx];
+
       extractPhotoMetadataFromFile(file, (meta) => {
-        const bestMatch = meta.gps ? findNearestSpotForGps(meta.gps, state.selectedTownId) : null;
-        const isClose = Boolean(bestMatch && bestMatch.dist <= 0.5); // 500m以内は自動選択
-        const isCandidate = Boolean(bestMatch && bestMatch.dist <= 3.0); // 3km以内は候補セット
-        batchGpsItems.push({
-          file: file,
-          thumbUrl: URL.createObjectURL(file),
-          capturedDate: meta.date,
-          gps: meta.gps,
-          bestMatch: bestMatch,
-          targetCellId: isCandidate ? bestMatch.cell.id : "",
-          selected: isClose,
-          autoMatched: isClose
-        });
-        remaining--;
-        if (remaining === 0) {
-          renderBatchGpsList();
+        if (sessionId !== batchGpsSessionId) return;
+        try {
+          const bestMatch = meta && meta.gps ? findNearestSpotForGps(meta.gps, state.selectedTownId) : null;
+          const isClose = Boolean(bestMatch && bestMatch.dist <= 0.5); // 500m以内は自動選択
+          const isCandidate = Boolean(bestMatch && bestMatch.dist <= 3.0); // 3km以内は候補セット
+          let thumbUrl = "";
+          try {
+            thumbUrl = URL.createObjectURL(file);
+          } catch (e) {
+            thumbUrl = "";
+          }
+          batchGpsItems[currentIdx] = {
+            file: file,
+            thumbUrl: thumbUrl,
+            capturedDate: (meta && meta.date) || formatDateObj(new Date()),
+            gps: (meta && meta.gps) || null,
+            bestMatch: bestMatch,
+            targetCellId: isCandidate ? bestMatch.cell.id : "",
+            selected: isClose,
+            autoMatched: isClose
+          };
+        } catch (err) {
+          console.warn("写真のGPS解析処理でエラー:", err);
+          batchGpsItems[currentIdx] = {
+            file: file,
+            thumbUrl: "",
+            capturedDate: formatDateObj(new Date()),
+            gps: null,
+            bestMatch: null,
+            targetCellId: "",
+            selected: false,
+            autoMatched: false
+          };
+        } finally {
+          completed++;
+          if (sessionId !== batchGpsSessionId) return;
+          if (statusEl) {
+            statusEl.textContent = `写真を解析中... (${completed} / ${files.length}枚)`;
+          }
+          if (completed === files.length) {
+            batchGpsItems = batchGpsItems.filter(Boolean);
+            renderBatchGpsList();
+          } else {
+            runWorker();
+          }
         }
       });
-    });
+    };
+
+    for (let i = 0; i < concurrency; i++) {
+      runWorker();
+    }
   }
 
   function confirmBatchGpsRegistration() {
+    if (batchGpsRegistering) return;
     const targets = batchGpsItems.filter((it) => it.selected && it.targetCellId);
     if (targets.length === 0) {
       alert("登録する写真と対応マスを選択してください。");
       return;
     }
 
+    const sessionId = batchGpsSessionId;
+    batchGpsRegistering = true;
     const regBtn = document.getElementById("btn-batch-gps-register");
-    if (regBtn) {
-      regBtn.disabled = true;
-      regBtn.innerHTML = `<span>⏳ ${targets.length}件を登録中...</span>`;
-    }
+    const updateProgressLabel = (doneCount) => {
+      if (regBtn) {
+        regBtn.disabled = true;
+        regBtn.innerHTML = `<span>⏳ 登録中... (${doneCount} / ${targets.length}件)</span>`;
+      }
+    };
+    updateProgressLabel(0);
 
     let index = 0;
+    let successCount = 0;
+    const failedItems = [];
+
+    const finishAll = () => {
+      batchGpsRegistering = false;
+      resetBatchGpsRegisterButton();
+      if (sessionId !== batchGpsSessionId) return;
+      closeBatchGpsModal();
+      if (failedItems.length === 0) {
+        alert(`${successCount}件の写真を採集登録しました！`);
+      } else {
+        const failedPreview = failedItems
+          .slice(0, 3)
+          .map((f) => `・${f.name}: ${f.reason}`)
+          .join("\n");
+        const moreText = failedItems.length > 3 ? `\n（ほか ${failedItems.length - 3}件）` : "";
+        alert(
+          `${successCount}件の写真を採集登録しました。\n\n以下の${failedItems.length}件は取り込めませんでした：\n${failedPreview}${moreText}`
+        );
+      }
+    };
+
     const processNext = () => {
-      if (index >= targets.length) {
-        if (regBtn) {
-          regBtn.disabled = false;
-          regBtn.innerHTML = "<span>✓ 選択した写真をまとめて採集登録</span>";
-        }
-        const registeredCount = targets.length;
-        closeBatchGpsModal();
-        alert(`${registeredCount}件の写真を採集登録しました！`);
+      if (sessionId !== batchGpsSessionId) {
+        batchGpsRegistering = false;
+        resetBatchGpsRegisterButton();
         return;
       }
+      if (index >= targets.length) {
+        finishAll();
+        return;
+      }
+      const currentNum = index + 1;
       const item = targets[index++];
-      processUploadedImageFile(item.file, (dataUrl, capturedDate) => {
-        registerCellPhoto(item.targetCellId, dataUrl, "photo", item.capturedDate || capturedDate);
-        processNext();
-      });
+      updateProgressLabel(currentNum);
+
+      processUploadedImageFile(
+        item.file,
+        (dataUrl, capturedDate, errorReason) => {
+          if (sessionId !== batchGpsSessionId) {
+            batchGpsRegistering = false;
+            resetBatchGpsRegisterButton();
+            return;
+          }
+          if (dataUrl) {
+            try {
+              registerCellPhoto(item.targetCellId, dataUrl, "photo", item.capturedDate || capturedDate);
+              successCount++;
+            } catch (err) {
+              console.warn("一括採集登録でエラー:", err);
+              failedItems.push({
+                name: (item.file && item.file.name) || "不明なファイル",
+                reason: "保存処理に失敗しました"
+              });
+            }
+          } else {
+            failedItems.push({
+              name: (item.file && item.file.name) || "不明なファイル",
+              reason: errorReason || "画像を読み込めませんでした"
+            });
+          }
+          setTimeout(processNext, 0);
+        },
+        item.capturedDate
+      );
     };
     processNext();
   }
