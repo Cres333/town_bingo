@@ -63,44 +63,40 @@
     <main class="app-main">
       <!-- 1. ホーム / 街セレクト画面 -->
       <section id="view-home" class="view-section active" aria-label="ホーム・街セレクト画面">
-        <div class="expedition-intro-card">
-          <div class="intro-badge-row">
-            <span class="intro-tag">FIELD EXPEDITION GUIDE</span>
-            <span style="font-family: var(--font-mono); font-size: 0.7rem; color: var(--brass-light);">Vol.01</span>
+        <div class="expedition-intro-card is-compact">
+          <div class="intro-compact-head">
+            <h2 class="intro-title">建築・名所 探検手帖</h2>
+            <span class="intro-tag">FIELD NOTE</span>
           </div>
-          <h2 class="intro-title">名所・絶景・名建築を探す休日探検ビンゴ</h2>
-          <p class="intro-desc">
-            全国の観光名所や通年楽しめる絶景風景、国宝の城郭・社寺、現代のランドマークタワーから街角のレトロ建築まで——。マスの「ヒント」と「Googleマップ」を頼りに現地を訪れ、あなただけの旅の標本図鑑を完成させましょう。
-          </p>
           <div class="overall-stats-grid">
             <div class="stat-box">
               <div class="stat-box-value" id="home-stat-parts">0 / 18</div>
-              <div class="stat-box-label">採集パーツ総数</div>
+              <div class="stat-box-label">採集パーツ</div>
             </div>
             <div class="stat-box">
               <div class="stat-box-value" id="home-stat-bingos">0</div>
-              <div class="stat-box-label">達成ビンゴライン</div>
+              <div class="stat-box-label">ビンゴ達成</div>
             </div>
             <div class="stat-box">
               <div class="stat-box-value" id="home-stat-completes">0 / 2</div>
-              <div class="stat-box-label">完成した街標本</div>
+              <div class="stat-box-label">完成コース</div>
             </div>
           </div>
         </div>
 
         <div class="notebook-section-header">
-          <h2 class="notebook-section-title" id="home-area-section-title">探索エリアを選択（全国全100コース）</h2>
+          <h2 class="notebook-section-title" id="home-area-section-title">探索エリアを選択</h2>
           <span class="notebook-section-sub">SELECT AREA</span>
         </div>
 
-        <div class="home-search-row">
+        <div class="home-search-action-row">
           <div class="home-search-box">
             <span class="home-search-icon" aria-hidden="true">🔍</span>
             <input
               type="search"
               id="home-search-input"
               class="home-search-input"
-              placeholder="街名・建物・スポット名で検索（例：赤れんが、東京駅）"
+              placeholder="街名・スポット名で検索"
               aria-label="コース・スポット検索"
             />
             <button
@@ -114,10 +110,28 @@
               ✕
             </button>
           </div>
+          <button
+            type="button"
+            id="btn-open-national-map"
+            class="btn-home-compact-action is-map"
+            title="日本地図から全国のコースを探します"
+          >
+            <span>🗾 地図</span>
+          </button>
+          <button
+            type="button"
+            id="btn-toggle-home-filters"
+            class="btn-home-compact-action is-filter"
+            aria-expanded="false"
+            aria-controls="home-filters-collapsible"
+            title="絞り込み条件を開閉します"
+          >
+            <span>🎛️ 絞込</span>
+            <span id="home-filter-active-badge" class="filter-active-dot" style="display: none;">0</span>
+          </button>
         </div>
 
         <div class="home-sort-row" role="group" aria-label="コースの並び替え">
-          <span class="home-sort-label">並び替え:</span>
           <button
             type="button"
             id="btn-sort-default"
@@ -132,7 +146,7 @@
             class="btn-sort-option"
             title="最近更新したコース順に並べ替えます"
           >
-            <span>🕒 更新日時順</span>
+            <span>🕒 更新順</span>
           </button>
           <button
             type="button"
@@ -142,19 +156,30 @@
           >
             <span>📍 近い順</span>
           </button>
+          <button
+            type="button"
+            id="btn-reset-home-filters"
+            class="btn-home-filter-reset"
+            style="display: none;"
+            title="検索・並び替え・絞り込み条件をすべて初期状態に戻します"
+          >
+            <span>↺ リセット</span>
+          </button>
         </div>
 
-        <div id="home-status-filters" class="parts-filter-bar status-filter-bar" aria-label="進捗状況フィルタ">
-          <!-- すべて / 探索中 / 未着手 / COMPLETE -->
-        </div>
-        <div id="home-tourtype-filters" class="parts-filter-bar tourtype-filter-bar" aria-label="移動スタイルフィルタ">
-          <!-- すべて / 散策（〜3時間・車不要） / 広域 -->
-        </div>
-        <div id="home-region-filters" class="parts-filter-bar" aria-label="地方フィルタ">
-          <!-- 地方区分フィルタチップ（北海道・東北・関東・甲信越・東海・北陸・近畿・中国四国・九州） -->
-        </div>
-        <div id="home-subregion-filters" class="parts-filter-bar subregion-filter-bar" aria-label="都府県・エリアフィルタ" style="display: none;">
-          <!-- 選択地方内のサブエリアフィルタチップ -->
+        <div id="home-filters-collapsible" class="home-filters-collapsible is-collapsed">
+          <div id="home-status-filters" class="parts-filter-bar status-filter-bar" aria-label="進捗状況フィルタ">
+            <!-- すべて / 探索中 / 未着手 / COMPLETE -->
+          </div>
+          <div id="home-tourtype-filters" class="parts-filter-bar tourtype-filter-bar" aria-label="移動スタイルフィルタ">
+            <!-- すべて / 散策（〜3時間・車不要） / 広域 -->
+          </div>
+          <div id="home-region-filters" class="parts-filter-bar" aria-label="地方フィルタ">
+            <!-- 地方区分フィルタチップ（北海道・東北・関東・甲信越・東海・北陸・近畿・中国四国・九州） -->
+          </div>
+          <div id="home-subregion-filters" class="parts-filter-bar subregion-filter-bar" aria-label="都府県・エリアフィルタ" style="display: none;">
+            <!-- 選択地方内のサブエリアフィルタチップ -->
+          </div>
         </div>
 
         <div id="town-cards-container" class="town-cards-list">
@@ -167,10 +192,10 @@
         <div class="bingo-stage-header">
           <div class="stage-top-bar">
             <button type="button" class="btn-back-towns" id="btn-back-to-home">
-              <span>◀</span>
-              <span>街セレクトへ</span>
+              <span>◀ 一覧へ</span>
             </button>
-            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end;">
+            <div class="stage-top-right">
+              <span class="stage-specimen-code" id="bingo-specimen-code">YKH</span>
               <button
                 type="button"
                 class="btn-pin-town"
@@ -179,27 +204,44 @@
               >
                 <span>📌 ピン留め</span>
               </button>
-              <button
-                type="button"
-                class="btn-stage-map-link"
-                id="btn-stage-area-map"
-                title="このコースの全9スポットをピン表示したエリア地図を開く"
-              >
-                <span>🗺️ エリア地図</span>
-              </button>
-              <span class="stage-specimen-code" id="bingo-specimen-code">SPECIMEN CARD: YKH</span>
             </div>
           </div>
           <h2 class="stage-town-title" id="bingo-town-title">横浜・海風と近代建築の迷宮</h2>
           <div class="stage-counters-row">
             <div class="stage-counter-item">
-              <span>クリア済みマス</span>
+              <span>クリア済</span>
               <span class="stage-counter-val" id="bingo-cleared-counter">0 / 9</span>
             </div>
             <div class="stage-counter-item">
-              <span>成立ビンゴライン</span>
+              <span>ビンゴ</span>
               <span class="stage-counter-val highlight-bingo" id="bingo-lines-counter">0 本</span>
             </div>
+          </div>
+          <div class="stage-action-bar" role="toolbar" aria-label="ビンゴ探索ツール">
+            <button
+              type="button"
+              class="btn-stage-action-item"
+              id="btn-stage-area-map"
+              title="このコースの全9スポットをピン表示したエリア地図を開く"
+            >
+              <span>🗺️ エリア地図</span>
+            </button>
+            <button
+              type="button"
+              class="btn-stage-action-item"
+              id="btn-stage-locate-dist"
+              title="現在地を取得して各マスまでの距離を表示"
+            >
+              <span>📍 距離表示</span>
+            </button>
+            <button
+              type="button"
+              class="btn-stage-action-item"
+              id="btn-stage-batch-gps"
+              title="複数の写真からGPS座標を読み取って対応マスを自動照合・一括登録"
+            >
+              <span>📷 GPS一括</span>
+            </button>
           </div>
         </div>
 
@@ -225,17 +267,12 @@
           </div>
         </div>
 
-        <!-- 探索ガイド＆デバッグショートカット -->
-        <div class="field-guide-card">
-          <div class="field-guide-title">
-            <span>📖 採集の手引き（写真は任意です）</span>
-            <button type="button" id="btn-view-in-compendium" style="background: none; border: none; color: var(--crimson-stamp); font-weight: 700; font-size: 0.74rem; cursor: pointer; text-decoration: underline;">
-              標本図鑑で見る ▶
-            </button>
-          </div>
-          <p style="font-size: 0.76rem; color: var(--ink-mid); line-height: 1.55;">
-            各マスをタップすると<strong>段階的ヒント</strong>が開きます。撮影禁止や夜間などで写真が撮れない場所でも<strong>「✒️ 写真なしで採集スタンプを押す」</strong>だけでクリアでき、後から写真を追加することも可能です。
-          </p>
+        <!-- 探索ガイド＆図鑑ショートカット（コンパクト） -->
+        <div class="field-guide-compact-bar">
+          <span class="field-guide-compact-tip">✒️ 写真なしスタンプでもクリア可</span>
+          <button type="button" id="btn-view-in-compendium" class="btn-guide-compendium-link">
+            標本図鑑で見る ▶
+          </button>
         </div>
       </section>
 
@@ -541,19 +578,22 @@
         <button type="button" class="btn-modal-close" id="btn-close-area-map-modal" aria-label="エリア地図を閉じる">✕</button>
       </div>
 
-      <div class="area-map-toolbar">
-        <div class="area-map-legend" aria-label="ピンの凡例">
-          <span class="area-map-legend-item"><i class="legend-dot is-uncleared"></i>未採集</span>
-          <span class="area-map-legend-item"><i class="legend-dot is-reach"></i>リーチ</span>
-          <span class="area-map-legend-item"><i class="legend-dot is-cleared"></i>採集済</span>
-        </div>
-        <div class="area-map-toolbar-actions">
+      <div class="area-map-toolbar area-map-toolbar-stacked">
+        <div class="area-map-toolbar-actions area-map-toolbar-grid">
+          <button type="button" class="btn-area-map-tool" id="btn-area-map-uncleared-only" title="未採集のスポットだけを表示">
+            <span>🎯 未採集のみ</span>
+          </button>
           <button type="button" class="btn-area-map-tool" id="btn-area-map-fit" title="全9ピンが収まるように全体を表示">
             <span>🗺️ 全体</span>
           </button>
           <button type="button" class="btn-area-map-tool" id="btn-area-map-locate" title="現在地を地図上に表示">
             <span>📍 現在地</span>
           </button>
+        </div>
+        <div class="area-map-legend" aria-label="ピンの凡例">
+          <span class="area-map-legend-item"><i class="legend-dot is-uncleared"></i>未採集</span>
+          <span class="area-map-legend-item"><i class="legend-dot is-reach"></i>リーチ</span>
+          <span class="area-map-legend-item"><i class="legend-dot is-cleared"></i>採集済</span>
         </div>
       </div>
 
@@ -580,6 +620,129 @@
           >
             <span>🧭 Google マップでエリア周辺を開く ↗</span>
           </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 全国マップモーダル（全コースを日本地図から探す） ==================== -->
+  <div id="national-map-modal-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="national-map-modal-title">
+    <div class="specimen-modal area-map-modal national-map-modal">
+      <div class="modal-header">
+        <div>
+          <div class="modal-specimen-meta">
+            <span class="modal-code-badge">NATIONAL MAP</span>
+            <span class="modal-category-badge" id="national-map-modal-count">全117コース</span>
+          </div>
+          <h3 class="modal-title" id="national-map-modal-title">全国マップからコースを探す</h3>
+        </div>
+        <button type="button" class="btn-modal-close" id="btn-close-national-map-modal" aria-label="全国マップを閉じる">✕</button>
+      </div>
+
+      <div class="area-map-toolbar national-map-toolbar">
+        <div class="national-map-filter-chips" id="national-map-filter-chips">
+          <button type="button" class="btn-area-map-tool is-active" data-nmap-filter="all">すべて</button>
+          <button type="button" class="btn-area-map-tool" data-nmap-filter="walk">🚶 散策</button>
+          <button type="button" class="btn-area-map-tool" data-nmap-filter="wide">🚃 広域</button>
+          <button type="button" class="btn-area-map-tool" data-nmap-filter="untouched">未着手</button>
+        </div>
+        <div class="area-map-toolbar-actions">
+          <button type="button" class="btn-area-map-tool" id="btn-national-map-fit" title="日本全体を表示">
+            <span>🗾 全国</span>
+          </button>
+          <button type="button" class="btn-area-map-tool" id="btn-national-map-locate" title="現在地周辺を表示">
+            <span>📍 現在地</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="area-map-body">
+        <div id="national-map-canvas" class="area-map-canvas national-map-canvas" aria-label="全国コース地図"></div>
+        <div id="national-map-fallback" class="area-map-fallback" style="display: none;"></div>
+        <div class="national-map-legend">
+          <span class="area-map-legend-item"><i class="legend-dot is-walk"></i>散策</span>
+          <span class="area-map-legend-item"><i class="legend-dot is-wide"></i>広域</span>
+          <span class="area-map-legend-item"><i class="legend-dot is-cleared"></i>COMPLETE</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 写真トリミング＆90度回転モーダル ==================== -->
+  <div id="crop-modal-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="crop-modal-title">
+    <div class="specimen-modal crop-modal">
+      <div class="modal-header">
+        <div>
+          <div class="modal-specimen-meta">
+            <span class="modal-code-badge">PHOTO CROP</span>
+            <span class="modal-category-badge" id="crop-modal-date-badge">撮影日</span>
+          </div>
+          <h3 class="modal-title" id="crop-modal-title">写真の位置・回転を調整</h3>
+        </div>
+        <button type="button" class="btn-modal-close" id="btn-close-crop-modal" aria-label="トリミングを閉じる">✕</button>
+      </div>
+
+      <div class="modal-body crop-modal-body">
+        <p class="crop-guide-text">ドラッグで位置調整、スライダーで拡大縮小、ボタンで90°回転できます。</p>
+        <div class="crop-stage-wrap">
+          <div id="crop-stage" class="crop-stage" aria-label="切り抜きプレビュー領域">
+            <canvas id="crop-preview-canvas" width="320" height="320"></canvas>
+            <div class="crop-grid-overlay" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <div class="crop-controls-box">
+          <div class="crop-zoom-row">
+            <span class="crop-control-label">🔍 拡大</span>
+            <input type="range" id="crop-zoom-slider" min="1" max="3" step="0.02" value="1" aria-label="拡大倍率" />
+            <span id="crop-zoom-val" class="crop-zoom-val">1.0x</span>
+          </div>
+          <div class="crop-rotate-row">
+            <button type="button" class="btn-crop-tool" id="btn-crop-rotate-left">↺ 左90°</button>
+            <button type="button" class="btn-crop-tool" id="btn-crop-rotate-right">↻ 右90°</button>
+            <button type="button" class="btn-crop-tool" id="btn-crop-reset">↺ リセット</button>
+          </div>
+        </div>
+
+        <div class="crop-footer-actions">
+          <button type="button" class="btn-plate-action" id="btn-crop-cancel">キャンセル</button>
+          <button type="button" class="btn-plate-action primary" id="btn-crop-confirm">✓ この範囲で採集登録</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 複数写真 EXIF GPS 自動マッチング＆一括登録モーダル ==================== -->
+  <div id="batch-gps-modal-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="batch-gps-modal-title">
+    <div class="specimen-modal batch-gps-modal">
+      <div class="modal-header">
+        <div>
+          <div class="modal-specimen-meta">
+            <span class="modal-code-badge">GPS AUTO MATCH</span>
+            <span class="modal-category-badge" id="batch-gps-course-badge">全コース照合対応</span>
+          </div>
+          <h3 class="modal-title" id="batch-gps-modal-title">写真からGPS自動照合・一括登録</h3>
+        </div>
+        <button type="button" class="btn-modal-close" id="btn-close-batch-gps-modal" aria-label="閉じる">✕</button>
+      </div>
+
+      <div class="modal-body batch-gps-body">
+        <p class="batch-gps-desc">
+          現地で撮った写真をまとめて選ぶと、写真に記録された <strong>GPS位置情報（EXIF）</strong> から最寄りのビンゴマスを自動で探し出します（位置情報がない写真も手動でマスを選んで登録できます）。
+        </p>
+
+        <input type="file" id="batch-gps-file-input" accept="image/*" multiple style="display: none;" />
+        <button type="button" class="btn-batch-select-files" id="btn-batch-select-files">
+          <span>📂 写真を複数枚えらぶ（JPEG/HEIC対応）</span>
+        </button>
+
+        <div id="batch-gps-status" class="batch-gps-status" style="display: none;"></div>
+        <div id="batch-gps-list" class="batch-gps-list"></div>
+
+        <div class="batch-gps-footer" id="batch-gps-footer" style="display: none;">
+          <button type="button" class="btn-plate-action primary" id="btn-batch-gps-register" style="width: 100%;">
+            <span>✓ 選択した写真をまとめて採集登録</span>
+          </button>
         </div>
       </div>
     </div>

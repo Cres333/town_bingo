@@ -39,6 +39,17 @@
   let areaMapUserMarker = null;
   let areaMapBounds = null;
   let areaMapMarkerByCellId = new Map();
+  let areaMapUnclearedOnly = false;
+  let homeFiltersExpanded = false;
+  let nationalMapOpen = false;
+  let nationalMapInstance = null;
+  let nationalMapMarkersLayer = null;
+  let nationalMapUserMarker = null;
+  let nationalMapBounds = null;
+  let nationalMapFilter = "all";
+  let cropModalState = null;
+  let batchGpsOpen = false;
+  let batchGpsItems = [];
   let unreadCompendiumCount = 0; // 図鑑タブを開くと消える新着バッジ件数
   let confettiAnimId = null;
 
@@ -638,6 +649,17 @@
       Math.sin(dLat / 2) * Math.sin(dLat / 2) +
       Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function formatDistanceText(km) {
+    if (typeof km !== "number" || !isFinite(km)) return "";
+    if (km < 1) {
+      return `${Math.max(10, Math.round(km * 1000 / 10) * 10)}m`;
+    }
+    if (km < 10) {
+      return `${km.toFixed(1)}km`;
+    }
+    return `${Math.round(km)}km`;
   }
 
   function getTownMinDistanceKm(town, loc) {
@@ -1242,6 +1264,10 @@
         if (tag === 0x8769) {
           result.exifIfdOffset = valOffset;
         }
+        // GPSInfoIFDPointer (0x8825)
+        if (tag === 0x8825) {
+          result.gpsIfdOffset = valOffset;
+        }
         // ASCII日付タグ: 0x9003(DateTimeOriginal), 0x9004(DateTimeDigitized), 0x0132(DateTime)
         if (type === 2 && count >= 10 && (tag === 0x9003 || tag === 0x9004 || tag === 0x0132)) {
           const d = readAsciiTag(valOffset, count);
@@ -1253,22 +1279,83 @@
       return result;
     };
 
+    const readGpsIfd = (gpsPos) => {
+      if (gpsPos + 2 > maxEnd) return null;
+      const numEntries = view.getUint16(gpsPos, littleEndian);
+      let latRef = null;
+      let lngRef = null;
+      let latVals = null;
+      let lngVals = null;
+
+      const readRational3 = (offsetVal) => {
+        const p = tiffStart + offsetVal;
+        if (p < 0 || p + 24 > maxEnd) return null;
+        const vals = [];
+        for (let k = 0; k < 3; k++) {
+          const num = view.getUint32(p + k * 8, littleEndian);
+          const den = view.getUint32(p + k * 8 + 4, littleEndian);
+          if (!den) return null;
+          vals.push(num / den);
+        }
+        return vals;
+      };
+
+      for (let i = 0; i < numEntries; i++) {
+        const entryPos = gpsPos + 2 + i * 12;
+        if (entryPos + 12 > maxEnd) break;
+        const tag = view.getUint16(entryPos, littleEndian);
+        const type = view.getUint16(entryPos + 2, littleEndian);
+        const count = view.getUint32(entryPos + 4, littleEndian);
+        const valOffset = view.getUint32(entryPos + 8, littleEndian);
+
+        if (tag === 0x0001 && type === 2) {
+          const ch = view.getUint8(entryPos + 8);
+          latRef = String.fromCharCode(ch).toUpperCase();
+        } else if (tag === 0x0002 && type === 5 && count >= 3) {
+          latVals = readRational3(valOffset);
+        } else if (tag === 0x0003 && type === 2) {
+          const ch = view.getUint8(entryPos + 8);
+          lngRef = String.fromCharCode(ch).toUpperCase();
+        } else if (tag === 0x0004 && type === 5 && count >= 3) {
+          lngVals = readRational3(valOffset);
+        }
+      }
+
+      if (!latVals || !lngVals) return null;
+      let lat = latVals[0] + latVals[1] / 60 + latVals[2] / 3600;
+      let lng = lngVals[0] + lngVals[1] / 60 + lngVals[2] / 3600;
+      if (latRef === "S") lat = -lat;
+      if (lngRef === "W") lng = -lng;
+      if (!isFinite(lat) || !isFinite(lng) || (lat === 0 && lng === 0)) return null;
+      if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+      return { lat, lng };
+    };
+
     const ifd0 = scanIfd(ifd0Pos);
+    let date = null;
     if (ifd0.exifIfdOffset) {
       const subIfd = scanIfd(tiffStart + ifd0.exifIfdOffset);
-      if (subIfd[0x9003]) return subIfd[0x9003]; // DateTimeOriginal (撮影日を最優先)
-      if (subIfd[0x9004]) return subIfd[0x9004]; // DateTimeDigitized
+      if (subIfd[0x9003]) date = subIfd[0x9003];
+      else if (subIfd[0x9004]) date = subIfd[0x9004];
     }
-    if (ifd0[0x9003]) return ifd0[0x9003];
-    if (ifd0[0x0132]) return ifd0[0x0132]; // DateTime
-    return null;
+    if (!date && ifd0[0x9003]) date = ifd0[0x9003];
+    if (!date && ifd0[0x0132]) date = ifd0[0x0132];
+
+    let gps = null;
+    if (ifd0.gpsIfdOffset) {
+      gps = readGpsIfd(tiffStart + ifd0.gpsIfdOffset);
+    }
+
+    if (!date && !gps) return null;
+    return { date, gps };
   }
 
-  function parseExifDateFromBuffer(buffer) {
-    if (!buffer || buffer.byteLength < 12) return null;
+  function parseExifMetadataFromBuffer(buffer) {
+    if (!buffer || buffer.byteLength < 12) return { date: null, gps: null };
     const view = new DataView(buffer);
+    let date = null;
+    let gps = null;
 
-    // JPEG SOI (0xFFD8) の場合、APP1 (0xFFE1) セグメント内のExifを走査
     if (view.getUint16(0, false) === 0xffd8) {
       let offset = 2;
       const length = view.byteLength;
@@ -1290,32 +1377,78 @@
           view.getUint16(offset + 6, false) === 0x0000
         ) {
           const tiffStart = offset + 8;
-          const dateFromTiff = parseTiffExifDate(view, tiffStart, offset + segLength);
-          if (dateFromTiff) return dateFromTiff;
+          const metaFromTiff = parseTiffExifDate(view, tiffStart, offset + segLength);
+          if (metaFromTiff) {
+            if (metaFromTiff.date && !date) date = metaFromTiff.date;
+            if (metaFromTiff.gps && !gps) gps = metaFromTiff.gps;
+          }
         }
 
         offset += segLength;
       }
     }
 
-    // XMP等のメタデータ文字列に DateTimeOriginal が含まれる場合のフォールバック
-    try {
-      const bytes = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 65536));
-      let ascii = "";
-      for (let i = 0; i < bytes.length; i++) {
-        const c = bytes[i];
-        ascii += c >= 32 && c <= 126 ? String.fromCharCode(c) : " ";
+    if (!date) {
+      try {
+        const bytes = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 65536));
+        let ascii = "";
+        for (let i = 0; i < bytes.length; i++) {
+          const c = bytes[i];
+          ascii += c >= 32 && c <= 126 ? String.fromCharCode(c) : " ";
+        }
+        const xmpMatch = ascii.match(/DateTimeOriginal[>"=\s]+(\d{4}[:\-]\d{2}[:\-]\d{2})/);
+        if (xmpMatch) {
+          const parsed = parseExifDateString(xmpMatch[1]);
+          if (parsed) date = parsed;
+        }
+      } catch (e) {
+        // 無視
       }
-      const xmpMatch = ascii.match(/DateTimeOriginal[>"=\s]+(\d{4}[:\-]\d{2}[:\-]\d{2})/);
-      if (xmpMatch) {
-        const parsed = parseExifDateString(xmpMatch[1]);
-        if (parsed) return parsed;
-      }
-    } catch (e) {
-      // 無視
     }
 
-    return null;
+    return { date, gps };
+  }
+
+  function parseExifDateFromBuffer(buffer) {
+    const meta = parseExifMetadataFromBuffer(buffer);
+    return meta.date;
+  }
+
+  function extractPhotoMetadataFromFile(file, callback) {
+    const getFallbackDate = () => {
+      if (file && typeof file.lastModified === "number" && file.lastModified > 0) {
+        const d = formatDateObj(new Date(file.lastModified));
+        if (d) return d;
+      }
+      return formatDateObj(new Date());
+    };
+
+    if (!file || typeof FileReader === "undefined") {
+      return callback({ date: getFallbackDate(), gps: null });
+    }
+
+    try {
+      const slice = file.slice(0, 262144); // 先頭256KBからEXIF日時＋GPSを検査
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          const meta = parseExifMetadataFromBuffer(e.target.result);
+          return callback({
+            date: meta.date || getFallbackDate(),
+            gps: meta.gps || null
+          });
+        } catch (err) {
+          console.warn("EXIFメタデータの解析をスキップしました:", err);
+        }
+        callback({ date: getFallbackDate(), gps: null });
+      };
+      reader.onerror = function () {
+        callback({ date: getFallbackDate(), gps: null });
+      };
+      reader.readAsArrayBuffer(slice);
+    } catch (err) {
+      callback({ date: getFallbackDate(), gps: null });
+    }
   }
 
   function extractPhotoDateFromFile(file, callback) {
@@ -1813,10 +1946,61 @@
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
   }
 
+  function updateHomeFilterToggleUI() {
+    const panel = document.getElementById("home-filters-collapsible");
+    const toggleBtn = document.getElementById("btn-toggle-home-filters");
+    const badgeEl = document.getElementById("home-filter-active-badge");
+    const resetBtn = document.getElementById("btn-reset-home-filters");
+
+    if (panel) {
+      panel.classList.toggle("is-collapsed", !homeFiltersExpanded);
+    }
+    if (toggleBtn) {
+      toggleBtn.setAttribute("aria-expanded", homeFiltersExpanded ? "true" : "false");
+    }
+
+    let activeCount = 0;
+    if (activeStatusFilter !== "すべて") activeCount++;
+    if (activeTourTypeFilter !== "すべて") activeCount++;
+    if (activeRegionFilter !== "すべて") activeCount++;
+    if (activeSubRegionFilter !== "すべて") activeCount++;
+
+    const hasAnyCondition = activeCount > 0 || homeSearchQuery.trim().length > 0 || homeSortMode !== "default";
+
+    if (badgeEl) {
+      if (activeCount > 0) {
+        badgeEl.style.display = "inline-flex";
+        badgeEl.textContent = String(activeCount);
+      } else {
+        badgeEl.style.display = "none";
+      }
+    }
+    if (resetBtn) {
+      resetBtn.style.display = hasAnyCondition ? "inline-flex" : "none";
+    }
+  }
+
+  function resetHomeFilters() {
+    activeStatusFilter = "すべて";
+    activeTourTypeFilter = "すべて";
+    activeRegionFilter = "すべて";
+    activeSubRegionFilter = "すべて";
+    homeSearchQuery = "";
+    homeSortMode = "default";
+    const searchInput = document.getElementById("home-search-input");
+    const searchClearBtn = document.getElementById("home-search-clear");
+    if (searchInput) searchInput.value = "";
+    if (searchClearBtn) searchClearBtn.style.display = "none";
+    updateHomeSortButtonsUI();
+    homeVisibleLimit = PAGE_SIZE_HOME;
+    renderHomeTownCards();
+  }
+
   function renderHomeTownCards() {
     renderStatusFilterBar("home-status-filters");
     renderTourTypeFilterBar("home-tourtype-filters");
     renderRegionFilterBar("home-region-filters", "home-subregion-filters");
+    updateHomeFilterToggleUI();
     const container = document.getElementById("town-cards-container");
     container.innerHTML = "";
 
@@ -1983,7 +2167,7 @@
     const town = getTownById(state.selectedTownId);
     const prog = getTownProgress(town);
 
-    document.getElementById("bingo-specimen-code").textContent = `SPECIMEN CARD: ${town.specimen_prefix}`;
+    document.getElementById("bingo-specimen-code").textContent = town.specimen_prefix;
     document.getElementById("bingo-town-title").textContent = town.title;
     document.getElementById("bingo-cleared-counter").textContent = `${prog.clearedCount} / ${prog.totalCells} マス`;
     document.getElementById("bingo-lines-counter").textContent = `${prog.bingoCount} 本 ${
@@ -1998,6 +2182,12 @@
       pinBtn.innerHTML = pinned ? "<span>📌 ピン留め中</span>" : "<span>📌 ピン留め</span>";
     }
 
+    const distBtn = document.getElementById("btn-stage-locate-dist");
+    if (distBtn && !distBtn.disabled) {
+      distBtn.classList.toggle("is-active", Boolean(userLocation));
+      distBtn.innerHTML = userLocation ? "<span>📍 距離 ON</span>" : "<span>📍 距離表示</span>";
+    }
+
     const gridEl = document.getElementById("bingo-grid");
     gridEl.innerHTML = "";
 
@@ -2006,6 +2196,12 @@
       const inBingoLine = prog.cellsInBingoLines.has(cell.id);
       const isReach = !collected && prog.reachCellIds && prog.reachCellIds.has(cell.id);
       const isJustCleared = lastAnimatedCellId === cell.id;
+      const distBadgeHtml =
+        userLocation && typeof cell.lat === "number" && typeof cell.lng === "number"
+          ? `<span class="cell-distance-badge">📍 ${formatDistanceText(
+              calcDistanceKm(userLocation.lat, userLocation.lng, cell.lat, cell.lng)
+            )}</span>`
+          : "";
 
       const cellEl = document.createElement("div");
       cellEl.className = [
@@ -2031,6 +2227,7 @@
         // 達成マス：登録写真またはスケッチ標本画を遅延読み込みで表示＋クリア済みスタンプ演出
         cellEl.innerHTML = `
           <img class="cell-captured-photo" data-lazy-cell-img="${cell.id}" alt="${cell.title}" />
+          ${distBadgeHtml}
           <div class="cell-cleared-overlay">
             <span class="cell-cleared-number">${numCode}</span>
             <div class="cell-cleared-title">${cell.title}</div>
@@ -2042,6 +2239,7 @@
         const reachBadgeHtml = isReach ? '<span class="cell-reach-badge">🔥 リーチ</span>' : "";
         cellEl.innerHTML = `
           ${reachBadgeHtml}
+          ${distBadgeHtml}
           <div class="cell-top-meta">
             <span class="cell-number">${numCode}</span>
             <span class="cell-era-dot">${cell.category}</span>
@@ -2107,7 +2305,12 @@
     const coordsEl = document.getElementById("modal-cell-coords");
     if (coordsEl) {
       if (typeof cell.lat === "number" && typeof cell.lng === "number") {
-        coordsEl.textContent = `${cell.lat.toFixed(4)}°N, ${cell.lng.toFixed(4)}°E`;
+        let txt = `${cell.lat.toFixed(4)}°N, ${cell.lng.toFixed(4)}°E`;
+        if (userLocation) {
+          const dist = calcDistanceKm(userLocation.lat, userLocation.lng, cell.lat, cell.lng);
+          txt += `（現在地から約 ${formatDistanceText(dist)}）`;
+        }
+        coordsEl.textContent = txt;
       } else {
         coordsEl.textContent = "MAP POINT";
       }
@@ -2466,6 +2669,10 @@
             { animate: true }
           );
         }
+        renderBingoBoard();
+        if (activeAreaMapTownId) {
+          openAreaMapModal(activeAreaMapTownId);
+        }
       },
       () => {
         if (locateBtn) {
@@ -2510,7 +2717,19 @@
       pushBrowserHistoryEntry({ view: currentViewId, areaMap: town.id });
     }
 
-    const validCells = town.cells.filter(
+    const unclearedToggleBtn = document.getElementById("btn-area-map-uncleared-only");
+    if (unclearedToggleBtn) {
+      unclearedToggleBtn.classList.toggle("is-active", areaMapUnclearedOnly);
+      unclearedToggleBtn.innerHTML = areaMapUnclearedOnly
+        ? "<span>🎯 未採集のみ ON</span>"
+        : "<span>🎯 未採集のみ</span>";
+    }
+
+    const displayCells = areaMapUnclearedOnly
+      ? town.cells.filter((c) => !state.collectedCells[c.id])
+      : town.cells;
+
+    const validCells = displayCells.filter(
       (c) => typeof c.lat === "number" && typeof c.lng === "number"
     );
 
@@ -2557,6 +2776,12 @@
         });
 
         const gmapUrl = getCellGoogleMapExternalUrl(cell, hintUnlocked);
+        const distPopupHtml =
+          userLocation && typeof cell.lat === "number" && typeof cell.lng === "number"
+            ? `<span class="area-map-dist-pill">📍 ${formatDistanceText(
+                calcDistanceKm(userLocation.lat, userLocation.lng, cell.lat, cell.lng)
+              )}</span>`
+            : "";
         const subText = hintUnlocked
           ? `📍 ${escapeHtml(cell.spot_name)}`
           : `🧭 ${escapeHtml(cell.hint_level_1)}`;
@@ -2566,6 +2791,7 @@
             <div class="area-map-popup-meta">
               <span class="area-map-popup-num">#0${cell.position}</span>
               <span class="area-map-popup-status ${statusClass}">${statusText}</span>
+              ${distPopupHtml}
             </div>
             <div class="area-map-popup-title">${escapeHtml(cell.title)}</div>
             <div class="area-map-popup-sub">${subText}</div>
@@ -2622,10 +2848,14 @@
       }
     }
 
-    // 全9スポット一覧を描画
+    // 全スポット一覧を描画（未採集のみフィルタ＆現在地距離表示に対応）
     if (spotListEl) {
       spotListEl.innerHTML = "";
-      town.cells.forEach((cell) => {
+      if (displayCells.length === 0) {
+        spotListEl.innerHTML =
+          '<div style="padding: 12px; text-align: center; font-size: 0.78rem; color: var(--ink-muted);">未採集のスポットはありません（全マス達成済！）</div>';
+      }
+      displayCells.forEach((cell) => {
         const collected = Boolean(state.collectedCells[cell.id]);
         const isReach = !collected && prog.reachCellIds && prog.reachCellIds.has(cell.id);
         const hintUnlocked = Boolean(state.unlockedHints[cell.id]) || collected;
@@ -2634,13 +2864,19 @@
         const subLine = hintUnlocked
           ? `📍 ${cell.spot_name}`
           : `🧭 ヒント未開放（タップでピン位置を確認）`;
+        const distBadge =
+          userLocation && typeof cell.lat === "number" && typeof cell.lng === "number"
+            ? `<span class="area-map-dist-pill">📍 ${formatDistanceText(
+                calcDistanceKm(userLocation.lat, userLocation.lng, cell.lat, cell.lng)
+              )}</span>`
+            : "";
 
         const row = document.createElement("div");
         row.className = `area-map-spot-item ${statusClass}`;
         row.innerHTML = `
           <span class="area-map-spot-badge">${badgeText}</span>
           <div class="area-map-spot-info">
-            <div class="area-map-spot-title">#0${cell.position} ${escapeHtml(cell.title)}</div>
+            <div class="area-map-spot-title">#0${cell.position} ${escapeHtml(cell.title)}${distBadge}</div>
             <div class="area-map-spot-meta">${escapeHtml(subLine)}</div>
           </div>
           <button type="button" class="btn-area-spot-detail" data-spot-detail="${cell.id}">詳細</button>
@@ -2675,6 +2911,556 @@
     const backdrop = document.getElementById("area-map-modal-backdrop");
     if (backdrop) backdrop.classList.remove("open");
     activeAreaMapTownId = null;
+  }
+
+  // ==========================================================================
+  // 9-C. 全国マップモーダル（全コースの代表地点ピンを日本地図に表示）
+  // ==========================================================================
+  function getTownCenterCoords(town) {
+    if (!town || !Array.isArray(town.cells)) return null;
+    const pts = town.cells.filter((c) => typeof c.lat === "number" && typeof c.lng === "number");
+    if (pts.length === 0) return null;
+    const sumLat = pts.reduce((acc, c) => acc + c.lat, 0);
+    const sumLng = pts.reduce((acc, c) => acc + c.lng, 0);
+    return { lat: sumLat / pts.length, lng: sumLng / pts.length };
+  }
+
+  function fitNationalMapBounds() {
+    if (nationalMapInstance && nationalMapBounds && nationalMapBounds.isValid()) {
+      nationalMapInstance.fitBounds(nationalMapBounds, { padding: [24, 24], maxZoom: 12 });
+    }
+  }
+
+  function renderNationalMapMarkers() {
+    const countEl = document.getElementById("national-map-modal-count");
+    const chips = document.querySelectorAll("#national-map-filter-chips [data-nmap-filter]");
+    chips.forEach((btn) => {
+      btn.classList.toggle("is-active", btn.getAttribute("data-nmap-filter") === nationalMapFilter);
+    });
+
+    const filtered = INITIAL_TOWNS.filter((town) => {
+      if (nationalMapFilter === "walk") return (town.tour_type || "walk") === "walk";
+      if (nationalMapFilter === "wide") return (town.tour_type || "walk") === "wide";
+      if (nationalMapFilter === "untouched") return getTownProgress(town).clearedCount === 0;
+      return true;
+    });
+
+    if (countEl) {
+      countEl.textContent = `${filtered.length} / ${INITIAL_TOWNS.length}コース`;
+    }
+
+    if (!nationalMapInstance || !nationalMapMarkersLayer || typeof window.L === "undefined") return;
+    const L = window.L;
+    nationalMapMarkersLayer.clearLayers();
+    const latLngs = [];
+
+    filtered.forEach((town) => {
+      const center = getTownCenterCoords(town);
+      if (!center) return;
+      const prog = getTownProgress(town);
+      const isWalk = (town.tour_type || "walk") === "walk";
+      const pinClass = prog.isComplete ? "is-cleared" : isWalk ? "is-walk" : "is-wide";
+      const pinText = prog.isComplete ? "✓" : String(prog.clearedCount);
+
+      const icon = L.divIcon({
+        className: "bingo-map-pin-icon",
+        html: `<div class="national-map-pin ${pinClass}"><span class="national-map-pin-inner">${pinText}</span></div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 24],
+        popupAnchor: [0, -22]
+      });
+
+      const typeLabel = isWalk ? "🚶 散策" : "🚃 広域";
+      const popupHtml = `
+        <div class="area-map-popup">
+          <div class="area-map-popup-meta">
+            <span class="area-map-popup-num">${escapeHtml(town.region_group || "")}・${escapeHtml(town.prefecture_group || "")}</span>
+            <span class="area-map-popup-status ${prog.isComplete ? "is-cleared" : "is-uncleared"}">${typeLabel} (${prog.clearedCount}/${prog.totalCells})</span>
+          </div>
+          <div class="area-map-popup-title">${escapeHtml(town.title)}</div>
+          <div class="area-map-popup-actions">
+            <button type="button" class="btn-area-popup-open" data-nmap-open-town="${town.id}">🎯 このコースを開く</button>
+          </div>
+        </div>
+      `;
+
+      L.marker([center.lat, center.lng], {
+        icon: icon,
+        zIndexOffset: prog.isComplete ? 100 : isWalk ? 200 : 250
+      })
+        .bindPopup(popupHtml, { maxWidth: 240 })
+        .addTo(nationalMapMarkersLayer);
+
+      latLngs.push([center.lat, center.lng]);
+    });
+
+    if (latLngs.length > 0) {
+      nationalMapBounds = L.latLngBounds(latLngs);
+    }
+  }
+
+  function openNationalMapModal() {
+    const backdrop = document.getElementById("national-map-modal-backdrop");
+    const mapCanvas = document.getElementById("national-map-canvas");
+    const fallbackEl = document.getElementById("national-map-fallback");
+    const wasOpen = nationalMapOpen;
+    nationalMapOpen = true;
+
+    if (backdrop) backdrop.classList.add("open");
+    if (!wasOpen) {
+      pushBrowserHistoryEntry({ view: currentViewId, nationalMap: true });
+    }
+
+    if (typeof window.L !== "undefined" && mapCanvas) {
+      const L = window.L;
+      mapCanvas.style.display = "block";
+      if (fallbackEl) fallbackEl.style.display = "none";
+
+      if (!nationalMapInstance) {
+        nationalMapInstance = L.map(mapCanvas, {
+          zoomControl: true,
+          attributionControl: true
+        });
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 18,
+          attribution: "&copy; OpenStreetMap contributors"
+        }).addTo(nationalMapInstance);
+        nationalMapMarkersLayer = L.layerGroup().addTo(nationalMapInstance);
+      }
+
+      renderNationalMapMarkers();
+
+      if (userLocation) {
+        if (nationalMapUserMarker) nationalMapInstance.removeLayer(nationalMapUserMarker);
+        const userIcon = L.divIcon({
+          className: "bingo-map-pin-icon",
+          html: '<div class="bingo-map-user-dot"></div>',
+          iconSize: [16, 16],
+          iconAnchor: [8, 8]
+        });
+        nationalMapUserMarker = L.marker([userLocation.lat, userLocation.lng], {
+          icon: userIcon,
+          zIndexOffset: 1000
+        })
+          .addTo(nationalMapInstance)
+          .bindPopup("<strong>📍 現在地</strong>");
+      }
+
+      requestAnimationFrame(() => {
+        if (!nationalMapInstance) return;
+        nationalMapInstance.invalidateSize();
+        fitNationalMapBounds();
+        setTimeout(() => {
+          if (nationalMapInstance && nationalMapOpen) {
+            nationalMapInstance.invalidateSize();
+            fitNationalMapBounds();
+          }
+        }, 220);
+      });
+    } else {
+      if (mapCanvas) mapCanvas.style.display = "none";
+      if (fallbackEl) {
+        fallbackEl.style.display = "block";
+        fallbackEl.innerHTML =
+          "オフラインまたは地図ライブラリの読み込み待ちのため、全国マップを表示できませんでした。";
+      }
+    }
+  }
+
+  function closeNationalMapModal() {
+    const backdrop = document.getElementById("national-map-modal-backdrop");
+    if (backdrop) backdrop.classList.remove("open");
+    nationalMapOpen = false;
+  }
+
+  function locateUserOnNationalMap() {
+    const btn = document.getElementById("btn-national-map-locate");
+    if (!navigator.geolocation) {
+      alert("お使いのブラウザは現在地取得に対応していません。");
+      return;
+    }
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = "<span>⏳ 取得中</span>";
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = "<span>📍 現在地</span>";
+        }
+        if (nationalMapInstance && typeof window.L !== "undefined") {
+          const L = window.L;
+          if (nationalMapUserMarker) nationalMapInstance.removeLayer(nationalMapUserMarker);
+          const userIcon = L.divIcon({
+            className: "bingo-map-pin-icon",
+            html: '<div class="bingo-map-user-dot"></div>',
+            iconSize: [16, 16],
+            iconAnchor: [8, 8]
+          });
+          nationalMapUserMarker = L.marker([userLocation.lat, userLocation.lng], {
+            icon: userIcon,
+            zIndexOffset: 1000
+          })
+            .addTo(nationalMapInstance)
+            .bindPopup("<strong>📍 現在地</strong>");
+          nationalMapInstance.setView([userLocation.lat, userLocation.lng], 10, { animate: true });
+        }
+        renderBingoBoard();
+      },
+      () => {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = "<span>📍 現在地</span>";
+        }
+        alert("現在地を取得できませんでした。ブラウザの位置情報許可をご確認ください。");
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+    );
+  }
+
+  // ==========================================================================
+  // 9-D. 写真トリミング＆90度回転モーダル
+  // ==========================================================================
+  function renderCropCanvas() {
+    if (!cropModalState) return;
+    const canvas = document.getElementById("crop-preview-canvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const size = canvas.width;
+    const { img, rotation, zoom, offsetX, offsetY } = cropModalState;
+
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = "#111927";
+    ctx.fillRect(0, 0, size, size);
+
+    const isSwapped = rotation % 180 !== 0;
+    const effW = isSwapped ? img.height : img.width;
+    const effH = isSwapped ? img.width : img.height;
+    const baseScale = Math.max(size / effW, size / effH);
+    const drawScale = baseScale * zoom;
+
+    const maxOffsetX = Math.max(0, (effW * drawScale - size) / 2);
+    const maxOffsetY = Math.max(0, (effH * drawScale - size) / 2);
+    cropModalState.offsetX = Math.max(-maxOffsetX, Math.min(maxOffsetX, offsetX));
+    cropModalState.offsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY, offsetY));
+
+    ctx.save();
+    ctx.translate(size / 2 + cropModalState.offsetX, size / 2 + cropModalState.offsetY);
+    ctx.rotate((rotation * Math.PI) / 180);
+    ctx.scale(drawScale, drawScale);
+    ctx.drawImage(img, -img.width / 2, -img.height / 2);
+    ctx.restore();
+
+    const zoomValEl = document.getElementById("crop-zoom-val");
+    if (zoomValEl) zoomValEl.textContent = `${zoom.toFixed(1)}x`;
+  }
+
+  function openCropModal(cellId, file) {
+    extractPhotoMetadataFromFile(file, (meta) => {
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        const img = new Image();
+        img.onload = function () {
+          cropModalState = {
+            cellId: cellId,
+            img: img,
+            capturedDate: meta.date,
+            rotation: 0,
+            zoom: 1,
+            offsetX: 0,
+            offsetY: 0,
+            dragging: false,
+            lastX: 0,
+            lastY: 0
+          };
+          const dateBadge = document.getElementById("crop-modal-date-badge");
+          if (dateBadge) dateBadge.textContent = `撮影日: ${meta.date}`;
+          const slider = document.getElementById("crop-zoom-slider");
+          if (slider) slider.value = "1";
+
+          const backdrop = document.getElementById("crop-modal-backdrop");
+          if (backdrop) backdrop.classList.add("open");
+          pushBrowserHistoryEntry({ view: currentViewId, crop: true });
+          renderCropCanvas();
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function closeCropModal() {
+    const backdrop = document.getElementById("crop-modal-backdrop");
+    if (backdrop) backdrop.classList.remove("open");
+    cropModalState = null;
+  }
+
+  function confirmCropModal() {
+    if (!cropModalState) return;
+    const { cellId, img, capturedDate, rotation, zoom, offsetX, offsetY } = cropModalState;
+    const previewCanvas = document.getElementById("crop-preview-canvas");
+    const previewSize = previewCanvas ? previewCanvas.width : 320;
+    const targetSize = 800;
+    const ratio = targetSize / previewSize;
+
+    const outCanvas = document.createElement("canvas");
+    outCanvas.width = targetSize;
+    outCanvas.height = targetSize;
+    const ctx = outCanvas.getContext("2d");
+
+    ctx.fillStyle = "#111927";
+    ctx.fillRect(0, 0, targetSize, targetSize);
+
+    const isSwapped = rotation % 180 !== 0;
+    const effW = isSwapped ? img.height : img.width;
+    const effH = isSwapped ? img.width : img.height;
+    const baseScale = Math.max(targetSize / effW, targetSize / effH);
+    const drawScale = baseScale * zoom;
+
+    ctx.save();
+    ctx.translate(targetSize / 2 + offsetX * ratio, targetSize / 2 + offsetY * ratio);
+    ctx.rotate((rotation * Math.PI) / 180);
+    ctx.scale(drawScale, drawScale);
+    ctx.drawImage(img, -img.width / 2, -img.height / 2);
+    ctx.restore();
+
+    const compressedDataUrl = encodeCanvasHighQuality(outCanvas, 0.86);
+    closeCropModal();
+    registerCellPhoto(cellId, compressedDataUrl, "photo", capturedDate);
+  }
+
+  // ==========================================================================
+  // 9-E. 複数写真 EXIF GPS 自動マッチング＆一括登録モーダル
+  // ==========================================================================
+  function findNearestSpotForGps(gps, preferredTownId) {
+    if (!gps || typeof gps.lat !== "number" || typeof gps.lng !== "number") return null;
+    let best = null;
+    let bestInPreferred = null;
+
+    INITIAL_TOWNS.forEach((town) => {
+      town.cells.forEach((cell) => {
+        if (typeof cell.lat !== "number" || typeof cell.lng !== "number") return;
+        const dist = calcDistanceKm(gps.lat, gps.lng, cell.lat, cell.lng);
+        if (!best || dist < best.dist) {
+          best = { town, cell, dist };
+        }
+        if (town.id === preferredTownId && (!bestInPreferred || dist < bestInPreferred.dist)) {
+          bestInPreferred = { town, cell, dist };
+        }
+      });
+    });
+
+    // 現在表示中のコースに500m以内の候補があれば優先
+    if (bestInPreferred && bestInPreferred.dist <= 0.5) {
+      return bestInPreferred;
+    }
+    return best;
+  }
+
+  function openBatchGpsModal() {
+    const town = getTownById(state.selectedTownId);
+    const badge = document.getElementById("batch-gps-course-badge");
+    if (badge && town) {
+      badge.textContent = `優先: ${town.prefecture_group || town.specimen_prefix}（全国照合対応）`;
+    }
+    batchGpsItems = [];
+    const listEl = document.getElementById("batch-gps-list");
+    const statusEl = document.getElementById("batch-gps-status");
+    const footerEl = document.getElementById("batch-gps-footer");
+    if (listEl) listEl.innerHTML = "";
+    if (statusEl) statusEl.style.display = "none";
+    if (footerEl) footerEl.style.display = "none";
+
+    const backdrop = document.getElementById("batch-gps-modal-backdrop");
+    if (backdrop) backdrop.classList.add("open");
+    if (!batchGpsOpen) {
+      pushBrowserHistoryEntry({ view: currentViewId, batchGps: true });
+    }
+    batchGpsOpen = true;
+  }
+
+  function closeBatchGpsModal() {
+    const backdrop = document.getElementById("batch-gps-modal-backdrop");
+    if (backdrop) backdrop.classList.remove("open");
+    batchGpsItems.forEach((item) => {
+      if (item.thumbUrl) {
+        try {
+          URL.revokeObjectURL(item.thumbUrl);
+        } catch (e) {}
+      }
+    });
+    batchGpsItems = [];
+    batchGpsOpen = false;
+  }
+
+  function renderBatchGpsList() {
+    const listEl = document.getElementById("batch-gps-list");
+    const statusEl = document.getElementById("batch-gps-status");
+    const footerEl = document.getElementById("batch-gps-footer");
+    if (!listEl) return;
+    listEl.innerHTML = "";
+
+    const currentTown = getTownById(state.selectedTownId);
+    const matchedCount = batchGpsItems.filter((it) => it.selected && it.targetCellId).length;
+
+    if (statusEl) {
+      statusEl.style.display = "block";
+      statusEl.textContent = `${batchGpsItems.length}枚の写真を解析完了（自動照合・選択中: ${matchedCount}件）`;
+    }
+    if (footerEl) {
+      footerEl.style.display = batchGpsItems.length > 0 ? "block" : "none";
+    }
+
+    batchGpsItems.forEach((item, idx) => {
+      const row = document.createElement("div");
+      row.className = `batch-gps-item ${item.autoMatched ? "is-matched" : ""}`;
+
+      const optionsHtml = [];
+      optionsHtml.push('<option value="">-- 登録先マスを選択しない --</option>');
+
+      if (item.bestMatch && (!currentTown || item.bestMatch.town.id !== currentTown.id)) {
+        const bm = item.bestMatch;
+        const selectedAttr = item.targetCellId === bm.cell.id ? "selected" : "";
+        optionsHtml.push(
+          `<option value="${bm.cell.id}" ${selectedAttr}>📍 最寄り(${formatDistanceText(bm.dist)}): [${escapeHtml(
+            bm.town.prefecture_group || bm.town.specimen_prefix
+          )}] #0${bm.cell.position} ${escapeHtml(bm.cell.spot_name)}</option>`
+        );
+      }
+
+      if (currentTown) {
+        optionsHtml.push(`<optgroup label="現在のコース: ${escapeHtml(currentTown.title)}">`);
+        currentTown.cells.forEach((c) => {
+          const selectedAttr = item.targetCellId === c.id ? "selected" : "";
+          const distNote =
+            item.gps && typeof c.lat === "number" && typeof c.lng === "number"
+              ? ` (${formatDistanceText(calcDistanceKm(item.gps.lat, item.gps.lng, c.lat, c.lng))})`
+              : "";
+          optionsHtml.push(
+            `<option value="${c.id}" ${selectedAttr}>#0${c.position} ${escapeHtml(c.spot_name)}${distNote}</option>`
+          );
+        });
+        optionsHtml.push("</optgroup>");
+      }
+
+      const gpsText = item.gps
+        ? item.bestMatch
+          ? `📍 GPS検出（最寄りまで ${formatDistanceText(item.bestMatch.dist)}） / ${item.capturedDate}`
+          : `📍 GPS検出 / ${item.capturedDate}`
+        : `⚠️ GPS情報なし（手動でマスを選択可） / ${item.capturedDate}`;
+
+      row.innerHTML = `
+        <input type="checkbox" class="batch-gps-check" data-batch-check="${idx}" ${item.selected ? "checked" : ""} />
+        <img class="batch-gps-thumb" src="${item.thumbUrl}" alt="${escapeHtml(item.file.name)}" />
+        <div class="batch-gps-info">
+          <div class="batch-gps-filename">${escapeHtml(item.file.name)}</div>
+          <div class="batch-gps-meta">${escapeHtml(gpsText)}</div>
+          <select class="batch-gps-select" data-batch-select="${idx}">
+            ${optionsHtml.join("")}
+          </select>
+        </div>
+      `;
+
+      row.querySelector(`[data-batch-check="${idx}"]`).addEventListener("change", (e) => {
+        item.selected = e.target.checked;
+        const c = batchGpsItems.filter((it) => it.selected && it.targetCellId).length;
+        if (statusEl) {
+          statusEl.textContent = `${batchGpsItems.length}枚の写真を解析完了（自動照合・選択中: ${c}件）`;
+        }
+      });
+
+      row.querySelector(`[data-batch-select="${idx}"]`).addEventListener("change", (e) => {
+        item.targetCellId = e.target.value;
+        item.selected = Boolean(item.targetCellId);
+        const cb = row.querySelector(`[data-batch-check="${idx}"]`);
+        if (cb) cb.checked = item.selected;
+        const c = batchGpsItems.filter((it) => it.selected && it.targetCellId).length;
+        if (statusEl) {
+          statusEl.textContent = `${batchGpsItems.length}枚の写真を解析完了（自動照合・選択中: ${c}件）`;
+        }
+      });
+
+      listEl.appendChild(row);
+    });
+  }
+
+  function handleBatchGpsFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => f && f.type.startsWith("image/"));
+    if (files.length === 0) return;
+
+    const statusEl = document.getElementById("batch-gps-status");
+    if (statusEl) {
+      statusEl.style.display = "block";
+      statusEl.textContent = `${files.length}枚の写真を解析中...`;
+    }
+
+    batchGpsItems.forEach((it) => {
+      if (it.thumbUrl) {
+        try {
+          URL.revokeObjectURL(it.thumbUrl);
+        } catch (e) {}
+      }
+    });
+    batchGpsItems = [];
+
+    let remaining = files.length;
+    files.forEach((file) => {
+      extractPhotoMetadataFromFile(file, (meta) => {
+        const bestMatch = meta.gps ? findNearestSpotForGps(meta.gps, state.selectedTownId) : null;
+        const isClose = Boolean(bestMatch && bestMatch.dist <= 0.5); // 500m以内は自動選択
+        const isCandidate = Boolean(bestMatch && bestMatch.dist <= 3.0); // 3km以内は候補セット
+        batchGpsItems.push({
+          file: file,
+          thumbUrl: URL.createObjectURL(file),
+          capturedDate: meta.date,
+          gps: meta.gps,
+          bestMatch: bestMatch,
+          targetCellId: isCandidate ? bestMatch.cell.id : "",
+          selected: isClose,
+          autoMatched: isClose
+        });
+        remaining--;
+        if (remaining === 0) {
+          renderBatchGpsList();
+        }
+      });
+    });
+  }
+
+  function confirmBatchGpsRegistration() {
+    const targets = batchGpsItems.filter((it) => it.selected && it.targetCellId);
+    if (targets.length === 0) {
+      alert("登録する写真と対応マスを選択してください。");
+      return;
+    }
+
+    const regBtn = document.getElementById("btn-batch-gps-register");
+    if (regBtn) {
+      regBtn.disabled = true;
+      regBtn.innerHTML = `<span>⏳ ${targets.length}件を登録中...</span>`;
+    }
+
+    let index = 0;
+    const processNext = () => {
+      if (index >= targets.length) {
+        if (regBtn) {
+          regBtn.disabled = false;
+          regBtn.innerHTML = "<span>✓ 選択した写真をまとめて採集登録</span>";
+        }
+        const registeredCount = targets.length;
+        closeBatchGpsModal();
+        alert(`${registeredCount}件の写真を採集登録しました！`);
+        return;
+      }
+      const item = targets[index++];
+      processUploadedImageFile(item.file, (dataUrl, capturedDate) => {
+        registerCellPhoto(item.targetCellId, dataUrl, "photo", item.capturedDate || capturedDate);
+        processNext();
+      });
+    };
+    processNext();
   }
 
   // ==========================================================================
@@ -3162,7 +3948,25 @@
         return;
       }
 
-      // 2. マス詳細モーダルが開いていればモーダルを閉じる
+      // 2. マス詳細モーダル・トリミング・GPS一括・全国マップが開いていれば閉じる
+      if (cropModalState) {
+        closeCropModal();
+        pushBrowserHistoryEntry({ view: currentViewId, guard: true });
+        return;
+      }
+
+      if (batchGpsOpen) {
+        closeBatchGpsModal();
+        pushBrowserHistoryEntry({ view: currentViewId, guard: true });
+        return;
+      }
+
+      if (nationalMapOpen) {
+        closeNationalMapModal();
+        pushBrowserHistoryEntry({ view: currentViewId, guard: true });
+        return;
+      }
+
       if (activeModalCellId) {
         closeCellModal();
         pushBrowserHistoryEntry({ view: currentViewId, guard: true });
@@ -3464,6 +4268,65 @@
     }
 
     updateHomeSortButtonsUI();
+    updateHomeFilterToggleUI();
+
+    // ホーム：絞り込みフィルタ折りたたみ＆リセット
+    const toggleHomeFiltersBtn = document.getElementById("btn-toggle-home-filters");
+    if (toggleHomeFiltersBtn) {
+      toggleHomeFiltersBtn.addEventListener("click", () => {
+        homeFiltersExpanded = !homeFiltersExpanded;
+        updateHomeFilterToggleUI();
+      });
+    }
+    const resetHomeFiltersBtn = document.getElementById("btn-reset-home-filters");
+    if (resetHomeFiltersBtn) {
+      resetHomeFiltersBtn.addEventListener("click", resetHomeFilters);
+    }
+
+    // ホーム：全国マップモーダルを開く
+    const openNationalMapBtn = document.getElementById("btn-open-national-map");
+    if (openNationalMapBtn) {
+      openNationalMapBtn.addEventListener("click", openNationalMapModal);
+    }
+    const closeNationalMapBtn = document.getElementById("btn-close-national-map-modal");
+    if (closeNationalMapBtn) {
+      closeNationalMapBtn.addEventListener("click", closeNationalMapModal);
+    }
+    const nationalMapBackdrop = document.getElementById("national-map-modal-backdrop");
+    if (nationalMapBackdrop) {
+      nationalMapBackdrop.addEventListener("click", (e) => {
+        if (e.target.id === "national-map-modal-backdrop") {
+          closeNationalMapModal();
+          return;
+        }
+        const openTownBtn = e.target.closest("[data-nmap-open-town]");
+        if (openTownBtn) {
+          const tid = openTownBtn.getAttribute("data-nmap-open-town");
+          closeNationalMapModal();
+          if (tid) {
+            state.selectedTownId = tid;
+            saveState();
+            renderAll();
+            switchMainView("view-bingo");
+          }
+        }
+      });
+    }
+    document.querySelectorAll("#national-map-filter-chips [data-nmap-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        nationalMapFilter = btn.getAttribute("data-nmap-filter") || "all";
+        renderNationalMapMarkers();
+        fitNationalMapBounds();
+      });
+    });
+    const nationalMapFitBtn = document.getElementById("btn-national-map-fit");
+    if (nationalMapFitBtn) {
+      nationalMapFitBtn.addEventListener("click", fitNationalMapBounds);
+    }
+    const nationalMapLocateBtn = document.getElementById("btn-national-map-locate");
+    if (nationalMapLocateBtn) {
+      nationalMapLocateBtn.addEventListener("click", locateUserOnNationalMap);
+    }
 
     // ボトムナビゲーション切り替え
     document.querySelectorAll(".nav-tab-btn").forEach((btn) => {
@@ -3498,6 +4361,65 @@
       });
     }
 
+    // ビンゴ画面：現在地から各マスまでの距離表示
+    const stageLocateDistBtn = document.getElementById("btn-stage-locate-dist");
+    if (stageLocateDistBtn) {
+      stageLocateDistBtn.addEventListener("click", () => {
+        if (!navigator.geolocation) {
+          alert("お使いのブラウザは現在地取得に対応していません。");
+          return;
+        }
+        stageLocateDistBtn.disabled = true;
+        stageLocateDistBtn.innerHTML = "<span>⏳ 取得中</span>";
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            stageLocateDistBtn.disabled = false;
+            renderBingoBoard();
+          },
+          () => {
+            stageLocateDistBtn.disabled = false;
+            renderBingoBoard();
+            alert("現在地を取得できませんでした。ブラウザの位置情報許可をご確認ください。");
+          },
+          { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+        );
+      });
+    }
+
+    // ビンゴ画面：複数写真 EXIF GPS 自動照合モーダル
+    const stageBatchGpsBtn = document.getElementById("btn-stage-batch-gps");
+    if (stageBatchGpsBtn) {
+      stageBatchGpsBtn.addEventListener("click", openBatchGpsModal);
+    }
+    const closeBatchGpsBtn = document.getElementById("btn-close-batch-gps-modal");
+    if (closeBatchGpsBtn) {
+      closeBatchGpsBtn.addEventListener("click", closeBatchGpsModal);
+    }
+    const batchGpsBackdrop = document.getElementById("batch-gps-modal-backdrop");
+    if (batchGpsBackdrop) {
+      batchGpsBackdrop.addEventListener("click", (e) => {
+        if (e.target.id === "batch-gps-modal-backdrop") closeBatchGpsModal();
+      });
+    }
+    const batchSelectBtn = document.getElementById("btn-batch-select-files");
+    const batchFileInput = document.getElementById("batch-gps-file-input");
+    if (batchSelectBtn && batchFileInput) {
+      batchSelectBtn.addEventListener("click", () => {
+        batchFileInput.value = "";
+        batchFileInput.click();
+      });
+      batchFileInput.addEventListener("change", (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          handleBatchGpsFiles(e.target.files);
+        }
+      });
+    }
+    const batchRegisterBtn = document.getElementById("btn-batch-gps-register");
+    if (batchRegisterBtn) {
+      batchRegisterBtn.addEventListener("click", confirmBatchGpsRegistration);
+    }
+
     // エリア地図モーダルの操作イベント
     const closeAreaMapBtn = document.getElementById("btn-close-area-map-modal");
     if (closeAreaMapBtn) {
@@ -3515,6 +4437,15 @@
           const cId = popupOpenBtn.getAttribute("data-area-popup-cell");
           const tId = popupOpenBtn.getAttribute("data-area-popup-town");
           openCellFromAreaMap(tId, cId);
+        }
+      });
+    }
+    const areaMapUnclearedBtn = document.getElementById("btn-area-map-uncleared-only");
+    if (areaMapUnclearedBtn) {
+      areaMapUnclearedBtn.addEventListener("click", () => {
+        areaMapUnclearedOnly = !areaMapUnclearedOnly;
+        if (activeAreaMapTownId) {
+          openAreaMapModal(activeAreaMapTownId);
         }
       });
     }
@@ -3543,6 +4474,63 @@
     document.getElementById("btn-close-cell-modal").addEventListener("click", closeCellModal);
     document.getElementById("cell-modal-backdrop").addEventListener("click", (e) => {
       if (e.target.id === "cell-modal-backdrop") closeCellModal();
+    });
+
+    // セルモーダル内の左右スワイプで前後マスへ移動
+    const cellModalEl = document.querySelector("#cell-modal-backdrop .specimen-modal");
+    if (cellModalEl) {
+      let swipeStartX = 0;
+      let swipeStartY = 0;
+      let swipeIgnored = false;
+      cellModalEl.addEventListener(
+        "touchstart",
+        (e) => {
+          if (!activeModalCellId || e.touches.length !== 1) return;
+          swipeIgnored = Boolean(
+            e.target.closest(".inline-map-container, .photo-history-list, input, button, a, select")
+          );
+          swipeStartX = e.touches[0].clientX;
+          swipeStartY = e.touches[0].clientY;
+        },
+        { passive: true }
+      );
+      cellModalEl.addEventListener(
+        "touchend",
+        (e) => {
+          if (!activeModalCellId || swipeIgnored || !e.changedTouches || e.changedTouches.length === 0) return;
+          const dx = e.changedTouches[0].clientX - swipeStartX;
+          const dy = e.changedTouches[0].clientY - swipeStartY;
+          if (Math.abs(dx) > 65 && Math.abs(dy) < 48) {
+            const btn =
+              dx < 0
+                ? document.getElementById("btn-modal-next-cell")
+                : document.getElementById("btn-modal-prev-cell");
+            if (btn) btn.click();
+          }
+        },
+        { passive: true }
+      );
+    }
+
+    // キーボード操作（モーダル表示中の左右矢印で前後マス移動・Escapeで閉じる）
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (cropModalState) return closeCropModal();
+        if (batchGpsOpen) return closeBatchGpsModal();
+        if (nationalMapOpen) return closeNationalMapModal();
+        if (activeModalCellId) return closeCellModal();
+        if (activeAreaMapTownId) return closeAreaMapModal();
+        return;
+      }
+      if (activeModalCellId && !cropModalState && !batchGpsOpen) {
+        if (e.key === "ArrowLeft") {
+          const prevBtn = document.getElementById("btn-modal-prev-cell");
+          if (prevBtn) prevBtn.click();
+        } else if (e.key === "ArrowRight") {
+          const nextBtn = document.getElementById("btn-modal-next-cell");
+          if (nextBtn) nextBtn.click();
+        }
+      }
     });
 
     // 段階的ヒント開放ボタン（Hint Level 2 & Spot Name 開放）
@@ -3609,10 +4597,7 @@
       albumInput.addEventListener("change", (e) => {
         const file = e.target.files && e.target.files[0];
         if (!file || !activeModalCellId) return;
-        const targetCellId = activeModalCellId;
-        processUploadedImageFile(file, (dataUrl, capturedDate) => {
-          registerCellPhoto(targetCellId, dataUrl, "photo", capturedDate);
-        });
+        openCropModal(activeModalCellId, file);
       });
     }
 
@@ -3626,11 +4611,118 @@
     fileInput.addEventListener("change", (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file || !activeModalCellId) return;
-      const targetCellId = activeModalCellId;
-      processUploadedImageFile(file, (dataUrl, capturedDate) => {
-        registerCellPhoto(targetCellId, dataUrl, "photo", capturedDate);
-      });
+      openCropModal(activeModalCellId, file);
     });
+
+    // 写真トリミング＆90度回転モーダルの操作イベント
+    const closeCropBtn = document.getElementById("btn-close-crop-modal");
+    const cancelCropBtn = document.getElementById("btn-crop-cancel");
+    const confirmCropBtn = document.getElementById("btn-crop-confirm");
+    const cropBackdrop = document.getElementById("crop-modal-backdrop");
+    const cropZoomSlider = document.getElementById("crop-zoom-slider");
+    const cropRotateLeftBtn = document.getElementById("btn-crop-rotate-left");
+    const cropRotateRightBtn = document.getElementById("btn-crop-rotate-right");
+    const cropResetBtn = document.getElementById("btn-crop-reset");
+    const cropStage = document.getElementById("crop-stage");
+
+    if (closeCropBtn) closeCropBtn.addEventListener("click", closeCropModal);
+    if (cancelCropBtn) cancelCropBtn.addEventListener("click", closeCropModal);
+    if (confirmCropBtn) confirmCropBtn.addEventListener("click", confirmCropModal);
+    if (cropBackdrop) {
+      cropBackdrop.addEventListener("click", (e) => {
+        if (e.target.id === "crop-modal-backdrop") closeCropModal();
+      });
+    }
+    if (cropZoomSlider) {
+      cropZoomSlider.addEventListener("input", () => {
+        if (!cropModalState) return;
+        cropModalState.zoom = parseFloat(cropZoomSlider.value) || 1;
+        renderCropCanvas();
+      });
+    }
+    if (cropRotateLeftBtn) {
+      cropRotateLeftBtn.addEventListener("click", () => {
+        if (!cropModalState) return;
+        cropModalState.rotation = (cropModalState.rotation + 270) % 360;
+        cropModalState.offsetX = 0;
+        cropModalState.offsetY = 0;
+        renderCropCanvas();
+      });
+    }
+    if (cropRotateRightBtn) {
+      cropRotateRightBtn.addEventListener("click", () => {
+        if (!cropModalState) return;
+        cropModalState.rotation = (cropModalState.rotation + 90) % 360;
+        cropModalState.offsetX = 0;
+        cropModalState.offsetY = 0;
+        renderCropCanvas();
+      });
+    }
+    if (cropResetBtn) {
+      cropResetBtn.addEventListener("click", () => {
+        if (!cropModalState) return;
+        cropModalState.rotation = 0;
+        cropModalState.zoom = 1;
+        cropModalState.offsetX = 0;
+        cropModalState.offsetY = 0;
+        if (cropZoomSlider) cropZoomSlider.value = "1";
+        renderCropCanvas();
+      });
+    }
+    if (cropStage) {
+      const startDrag = (clientX, clientY) => {
+        if (!cropModalState) return;
+        cropModalState.dragging = true;
+        cropModalState.lastX = clientX;
+        cropModalState.lastY = clientY;
+      };
+      const moveDrag = (clientX, clientY) => {
+        if (!cropModalState || !cropModalState.dragging) return;
+        const rect = cropStage.getBoundingClientRect();
+        const canvas = document.getElementById("crop-preview-canvas");
+        const scaleRatio = canvas && rect.width > 0 ? canvas.width / rect.width : 1;
+        cropModalState.offsetX += (clientX - cropModalState.lastX) * scaleRatio;
+        cropModalState.offsetY += (clientY - cropModalState.lastY) * scaleRatio;
+        cropModalState.lastX = clientX;
+        cropModalState.lastY = clientY;
+        renderCropCanvas();
+      };
+      const endDrag = () => {
+        if (cropModalState) cropModalState.dragging = false;
+      };
+
+      cropStage.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        startDrag(e.clientX, e.clientY);
+      });
+      window.addEventListener("mousemove", (e) => {
+        if (cropModalState && cropModalState.dragging) {
+          moveDrag(e.clientX, e.clientY);
+        }
+      });
+      window.addEventListener("mouseup", endDrag);
+
+      cropStage.addEventListener(
+        "touchstart",
+        (e) => {
+          if (e.touches.length === 1) {
+            startDrag(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        },
+        { passive: true }
+      );
+      cropStage.addEventListener(
+        "touchmove",
+        (e) => {
+          if (cropModalState && cropModalState.dragging && e.touches.length === 1) {
+            e.preventDefault();
+            moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+          }
+        },
+        { passive: false }
+      );
+      cropStage.addEventListener("touchend", endDrag, { passive: true });
+    }
 
     // 登録写真の削除ボタン
     document.getElementById("btn-reset-cell").addEventListener("click", () => {

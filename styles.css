@@ -2888,3 +2888,680 @@ html, body {
 .area-map-footer-actions {
   margin-top: 12px;
 }
+
+/* ============================================================================
+   ユーザビリティ向上機能（フィルタ折りたたみ・距離表示・全国マップ・トリミング・GPS一括）
+   ============================================================================ */
+
+/* ホーム画面：絞り込みフィルタ折りたたみバー＆リセット */
+.home-filter-toggle-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.btn-home-filter-toggle {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--kraft-border);
+  background: var(--kraft-light);
+  color: var(--navy-base);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-home-filter-toggle:hover,
+.btn-home-filter-toggle[aria-expanded="true"] {
+  background: var(--kraft-warm);
+  border-color: var(--brass-base);
+}
+
+.filter-active-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--crimson-stamp);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  margin-left: auto;
+}
+
+.filter-toggle-arrow {
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+  transition: transform 0.2s ease;
+}
+
+.btn-home-filter-toggle[aria-expanded="true"] .filter-toggle-arrow {
+  transform: rotate(180deg);
+}
+
+.btn-home-filter-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--crimson-stamp);
+  background: var(--crimson-bg);
+  color: var(--crimson-stamp);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-home-filter-reset:hover {
+  background: var(--crimson-stamp);
+  color: #fff;
+}
+
+.home-filters-collapsible {
+  margin-bottom: 8px;
+}
+
+.home-filters-collapsible.is-collapsed {
+  display: none;
+}
+
+.btn-open-national-map {
+  border-color: var(--forest-ink) !important;
+  color: var(--forest-ink) !important;
+}
+
+.btn-open-national-map:hover {
+  background: var(--forest-ink) !important;
+  color: var(--kraft-light) !important;
+}
+
+/* ビンゴ画面：距離表示・GPS一括ツールボタン */
+.btn-stage-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(181, 137, 62, 0.55);
+  background: rgba(17, 25, 39, 0.65);
+  color: var(--kraft-light);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-stage-tool:hover,
+.btn-stage-tool.is-active {
+  background: var(--brass-base);
+  color: var(--navy-deep);
+  border-color: var(--brass-light);
+}
+
+/* ビンゴマス内の現在地距離バッジ */
+.cell-distance-badge {
+  position: absolute;
+  bottom: 24px;
+  right: 4px;
+  z-index: 3;
+  background: rgba(17, 25, 39, 0.84);
+  color: var(--brass-light);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(217, 182, 108, 0.45);
+  pointer-events: none;
+}
+
+.bingo-cell.cleared .cell-distance-badge {
+  bottom: 26px;
+}
+
+/* エリア地図：未採集のみトグル・距離バッジ */
+.btn-area-map-tool.is-active {
+  background: var(--crimson-stamp);
+  color: #fff;
+  border-color: var(--crimson-stamp);
+}
+
+.area-map-dist-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(27, 38, 59, 0.1);
+  color: var(--navy-base);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+/* 全国マップモーダル */
+.national-map-toolbar {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.national-map-filter-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.national-map-canvas {
+  height: 410px !important;
+  min-height: 360px;
+}
+
+.national-map-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 8px 12px 4px;
+  font-size: 0.72rem;
+  color: var(--ink-mid);
+}
+
+.legend-dot.is-walk {
+  background: #2B5B84;
+}
+
+.legend-dot.is-wide {
+  background: #C47A2C;
+}
+
+.national-map-pin {
+  width: 24px;
+  height: 24px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.national-map-pin.is-walk {
+  background: #2B5B84;
+}
+
+.national-map-pin.is-wide {
+  background: #C47A2C;
+}
+
+.national-map-pin.is-cleared {
+  background: #2B6B4F;
+}
+
+.national-map-pin-inner {
+  transform: rotate(45deg);
+  color: #fff;
+  font-size: 0.62rem;
+  font-weight: 700;
+  font-family: var(--font-mono);
+}
+
+/* 写真トリミング＆90度回転モーダル */
+.crop-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.crop-guide-text {
+  font-size: 0.76rem;
+  color: var(--ink-mid);
+  text-align: center;
+}
+
+.crop-stage-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+.crop-stage {
+  position: relative;
+  width: min(300px, 78vw);
+  height: min(300px, 78vw);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: #111927;
+  border: 2px solid var(--brass-base);
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.5);
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+
+.crop-stage:active {
+  cursor: grabbing;
+}
+
+.crop-stage canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.crop-grid-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.28) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.28) 1px, transparent 1px);
+  background-size: 33.333% 33.333%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.crop-controls-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--kraft-light);
+  border: 1px solid var(--kraft-border);
+}
+
+.crop-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.crop-control-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--navy-base);
+  white-space: nowrap;
+}
+
+.crop-zoom-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--brass-base);
+}
+
+.crop-zoom-val {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--navy-base);
+  min-width: 34px;
+  text-align: right;
+}
+
+.crop-rotate-row {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-crop-tool {
+  flex: 1;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--kraft-border);
+  background: #fff;
+  color: var(--navy-base);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-crop-tool:hover {
+  background: var(--kraft-warm);
+  border-color: var(--brass-base);
+}
+
+.crop-footer-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.crop-footer-actions .btn-plate-action {
+  flex: 1;
+}
+
+/* 複数写真 EXIF GPS 自動マッチングモーダル */
+.batch-gps-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.batch-gps-desc {
+  font-size: 0.77rem;
+  color: var(--ink-mid);
+  line-height: 1.55;
+}
+
+.btn-batch-select-files {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 2px dashed var(--brass-base);
+  background: var(--kraft-light);
+  color: var(--navy-base);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.btn-batch-select-files:hover {
+  background: var(--kraft-warm);
+}
+
+.batch-gps-status {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(27, 38, 59, 0.08);
+  color: var(--navy-base);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.batch-gps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.batch-gps-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--kraft-light);
+  border: 1px solid var(--kraft-border);
+}
+
+.batch-gps-item.is-matched {
+  border-color: var(--forest-ink);
+  background: #F4F9F5;
+}
+
+.batch-gps-check {
+  margin-top: 4px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--forest-ink);
+  flex-shrink: 0;
+}
+
+.batch-gps-thumb {
+  width: 58px;
+  height: 58px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  border: 1px solid var(--kraft-border);
+  flex-shrink: 0;
+  background: #111927;
+}
+
+.batch-gps-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.batch-gps-filename {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-dark);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.batch-gps-meta {
+  font-size: 0.7rem;
+  color: var(--ink-mid);
+}
+
+.batch-gps-select {
+  width: 100%;
+  padding: 5px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--kraft-border);
+  background: #fff;
+  color: var(--ink-dark);
+  font-size: 0.72rem;
+}
+
+/* ============================================================================
+   UI整理・コンパクト化スタイル（ホーム・ビンゴ・エリア地図）
+   ============================================================================ */
+
+/* ホーム画面：コンパクトなサマリーカード */
+.expedition-intro-card.is-compact {
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.intro-compact-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.expedition-intro-card.is-compact .intro-title {
+  font-size: 0.98rem;
+  margin-bottom: 0;
+}
+
+.expedition-intro-card.is-compact .overall-stats-grid {
+  padding: 7px 8px;
+  gap: 6px;
+}
+
+.expedition-intro-card.is-compact .stat-box-value {
+  font-size: 1.05rem;
+}
+
+.expedition-intro-card.is-compact .stat-box-label {
+  font-size: 0.66rem;
+}
+
+/* ホーム画面：検索＋地図＋絞込を1行に統合 */
+.home-search-action-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.home-search-action-row .home-search-box {
+  flex: 1;
+  min-width: 0;
+}
+
+.btn-home-compact-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--kraft-border);
+  background: var(--kraft-light);
+  color: var(--navy-base);
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-home-compact-action:hover,
+.btn-home-compact-action[aria-expanded="true"] {
+  background: var(--kraft-warm);
+  border-color: var(--brass-base);
+}
+
+.btn-home-compact-action.is-map {
+  border-color: rgba(43, 76, 63, 0.45);
+  color: var(--forest-ink);
+}
+
+.btn-home-compact-action.is-map:hover {
+  background: var(--forest-ink);
+  color: var(--kraft-light);
+}
+
+.filter-active-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--crimson-stamp);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+.home-sort-row .btn-home-filter-reset {
+  margin-left: auto;
+  padding: 5px 9px;
+  font-size: 0.72rem;
+}
+
+/* 折りたたみフィルタ内部を控えめなパネルに整理 */
+.home-filters-collapsible {
+  padding: 10px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(250, 246, 238, 0.72);
+  border: 1px solid var(--kraft-border);
+}
+
+.home-filters-collapsible .parts-filter-bar:last-child {
+  margin-bottom: 0;
+}
+
+/* ビンゴ画面：ヘッダー整理＆均等3分割アクションバー */
+.stage-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stage-action-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.btn-stage-action-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(217, 182, 108, 0.45);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--kraft-light);
+  font-size: 0.73rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-stage-action-item:hover {
+  background: rgba(217, 182, 108, 0.2);
+  border-color: var(--brass-light);
+}
+
+.btn-stage-action-item.is-active {
+  background: var(--brass-base);
+  color: var(--navy-deep);
+  border-color: var(--brass-light);
+}
+
+/* ビンゴ画面下部：コンパクトガイドバー */
+.field-guide-compact-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-top: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--kraft-light);
+  border: 1px solid var(--kraft-border);
+}
+
+.field-guide-compact-tip {
+  font-size: 0.73rem;
+  color: var(--ink-mid);
+}
+
+.btn-guide-compendium-link {
+  background: none;
+  border: none;
+  color: var(--crimson-stamp);
+  font-weight: 700;
+  font-size: 0.74rem;
+  cursor: pointer;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+/* エリア地図：ツールバーを2段（均等ボタン＋控えめ凡例）に整理 */
+.area-map-toolbar-stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px 12px;
+}
+
+.area-map-toolbar-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  width: 100%;
+}
+
+.area-map-toolbar-grid .btn-area-map-tool {
+  justify-content: center;
+  text-align: center;
+  padding: 6px 4px;
+}
+
+.area-map-toolbar-stacked .area-map-legend {
+  justify-content: center;
+  opacity: 0.9;
+}
